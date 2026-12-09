@@ -1,0 +1,86 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { Deps } from '../../src/ferramentas/base.js';
+import type { EstadoWhatsapp } from '../../src/whatsapp/tipos.js';
+import { armazemSemeado } from '../ajuda/armazem.js';
+import { conectar } from '../ajuda/cliente-mcp.js';
+import { conexaoFalsa, deps } from '../ajuda/conexao-falsa.js';
+
+function ambiente(estado: EstadoWhatsapp = 'nao_conectado', extra: Parameters<typeof conexaoFalsa>[0] = {}) {
+  const conexao = conexaoFalsa({ estado, ...extra });
+  const abertas: string[] = [];
+  const d: Deps = {
+    ...deps(armazemSemeado(), conexao),
+    pareamento: {
+      iniciarPaginaQr: async () => ({ url: 'http://127.0.0.1:1234/token', fechar: async () => {} }),
+      abrirNavegador: (u) => void abertas.push(u),
+    },
+  };
+  return { conexao, abertas, d };
+}
+
+describe('conectar_whatsapp', () => {
+  it('código formatado com instruções', async () => {
+    const { d, conexao } = ambiente();
+    const r = await (await conectar(d)).chamar('conectar_whatsapp', { numero: '5584900000088' });
+    expect(r.erro).toBe(false);
+    expect(r.json.codigo).toBe('ABCD-EFGH');
+    expect(r.json.instrucoes).toBe(
+      'No celular, abra o WhatsApp → Configurações (ou os três pontinhos) → Aparelhos conectados → Conectar aparelho → "Conectar com número de telefone" e digite o código ABCD-EFGH. Depois me peça para ver o status.',
+    );
+    expect(conexao.chamadas.find((c) => c.metodo === 'parearPorCodigo')?.args).toEqual(['5584900000088']);
+  });
+
+  it('número sem DDI recusado', async () => {
+    for (const numero of ['84900000088', '+5584900000088', '5584 90000-0088', 'abc']) {
+      const { d, conexao } = ambiente();
+      const r = await (await conectar(d)).chamar('conectar_whatsapp', { numero });
+      expect(r.erro, numero).toBe(true);
+      expect(r.texto).toBe('Informe o número com DDI e DDD, por exemplo 5584900000088.');
+      expect(conexao.chamadas.map((c) => c.metodo)).not.toContain('parearPorCodigo');
+    }
+  });
+
+  it('já conectado recusa', async () => {
+    for (const estado of ['pronto', 'sincronizando', 'em_uso_por_outro_app'] as const) {
+      const { d, conexao } = ambiente(estado);
+      const r = await (await conectar(d)).chamar('conectar_whatsapp', { numero: '5584900000088' });
+      expect(r.erro, estado).toBe(true);
+      expect(r.texto).toBe('Seu WhatsApp já está conectado.');
+      expect(conexao.chamadas.map((c) => c.metodo)).not.toContain('parearPorCodigo');
+    }
+  });
+
+  it('sessão encerrada pode conectar de novo', async () => {
+    const { d } = ambiente('sessao_encerrada');
+    expect((await (await conectar(d)).chamar('conectar_whatsapp', { numero: '5584900000088' })).erro).toBe(false);
+  });
+
+  it('sem número devolve texto e imagem png', async () => {
+    const { d, abertas } = ambiente('nao_conectado', { qrAtual: () => '2@abc,def,ghi' });
+    const r = await (await conectar(d)).chamar('conectar_whatsapp');
+    expect(r.erro).toBe(false);
+    expect(r.conteudo[0].type).toBe('text');
+    expect(r.conteudo[1].type).toBe('image');
+    expect(r.conteudo[1].mimeType).toBe('image/png');
+    expect(Buffer.from(r.conteudo[1].data, 'base64').subarray(1, 4).toString()).toBe('PNG');
+    expect(r.json.pagina).toBe('http://127.0.0.1:1234/token');
+    expect(abertas).toEqual(['http://127.0.0.1:1234/token']);
+    const arquivo = path.join(d.pastaDados, 'qr.png');
+    expect(r.json.arquivo_qr).toBe(arquivo);
+    expect(existsSync(arquivo)).toBe(true);
+    expect(readFileSync(arquivo).subarray(1, 4).toString()).toBe('PNG');
+    if (process.platform !== 'win32') expect(statSync(arquivo).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe('desconectar_whatsapp', () => {
+  it('desconectar repassa apagar_dados', async () => {
+    const { d, conexao } = ambiente('pronto');
+    const { chamar } = await conectar(d);
+    expect((await chamar('desconectar_whatsapp')).json).toEqual({ desconectado: true, dados_apagados: false });
+    expect((await chamar('desconectar_whatsapp', { apagar_dados: true })).json).toEqual({ desconectado: true, dados_apagados: true });
+    expect(conexao.chamadas.filter((c) => c.metodo === 'desconectar').map((c) => c.args)).toEqual([[false], [true]]);
+  });
+});

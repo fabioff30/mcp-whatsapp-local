@@ -1,3 +1,6 @@
+import { mkdtempSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { Armazem } from '../../src/armazem/armazem.js';
 import type { Deps } from '../../src/ferramentas/base.js';
 import type { Transcritor } from '../../src/transcricao/whisper.js';
@@ -49,5 +52,5 @@ export function conexaoFalsa(parcial: Parcial = {}): ConexaoFalsa {
 
 /** Dependências das ferramentas com relógio fixo em 2026-12-01T21:00:00Z. */
 export function deps(armazem: Armazem, conexao: Conexao = conexaoFalsa(), transcritor: Transcritor = transcritorFalso()): Deps {
-  return { armazem, conexao, transcritor, agora: () => AGORA };
+  return { armazem, conexao, transcritor, agora: () => AGORA, pastaDados: mkdtempSync(path.join(os.tmpdir(), 'mcp-wa-teste-')) };
 }
