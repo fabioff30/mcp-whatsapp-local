@@ -16,7 +16,7 @@ import {
 import type { LinhaMensagem } from '../dominio/tipos.js';
 import { usarSessaoSqlite } from './sessao.js';
 import { ligarSincronizador } from './sincronizador.js';
-import { Trava } from './trava.js';
+import { Trava, type OpcoesTrava } from './trava.js';
 import { ErroWhatsapp, type Conexao, type EstadoWhatsapp, type SocketMinimo } from './tipos.js';
 
 /** Quanto esperar o primeiro QR de um socket novo antes de desistir do pareamento. */
@@ -114,6 +114,13 @@ class Sinal {
 const codigoDoFechamento = (u: Partial<ConnectionState>): number | undefined =>
   (u.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
 
+/** `end()` sem deixar exceção (síncrona ou da promessa) escapar. */
+const encerrarSock = (s: SocketMinimo) => {
+  Promise.resolve()
+    .then(() => s.end(undefined))
+    .catch(() => {});
+};
+
 const chaveDe = (m: LinhaMensagem): WAMessageKey => ({
   remoteJid: m.jid,
   id: m.id,
@@ -128,6 +135,8 @@ export type OpcoesConexao = {
   pasta: string;
   criarSocket?: (cfg: UserFacingSocketConfig) => SocketMinimo;
   agora?: () => number;
+  /** Para testes: simular outro processo (pid) disputando a mesma trava. */
+  trava?: OpcoesTrava;
 };
 
 export function criarConexao(o: OpcoesConexao): Conexao {
@@ -146,6 +155,10 @@ export function criarConexao(o: OpcoesConexao): Conexao {
  *   para soltar a trava se ninguém mais usar).
  * - Pareamento e sincronização inicial suspendem a ociosidade até 100% ou TETO_SYNC_INICIAL_MS,
  *   contado do início do pareamento.
+ * - Vários processos (um por cliente MCP) dividem o banco. Sem socket próprio, as credenciais são
+ *   relidas do banco antes de cada decisão (estado, exigir pareado, pareamento) e logo depois de
+ *   pegar a trava, antes de criar o socket: outro processo pode ter pareado, atualizado as chaves
+ *   ou apagado a sessão. Com o socket aberto vale a cópia em memória, que é a que o Baileys usa.
  * - Depois de `desconectar(true)` o banco está fechado e apagado: a instância não serve mais.
  *   `estado()` responde `nao_conectado`, as operações lançam `nao_conectado` e `fechar()` não
  *   faz nada. Quem usa (montar.ts) cria banco, armazém e conexão novos.
@@ -164,7 +177,7 @@ class ConexaoBaileys implements Conexao {
   private desligarSocket: (() => void) | null = null;
   private aberto = false;
   private pendentesOk = false;
-  private conectando: Promise<'ok' | 'sem_trava' | 'sem_pendentes'> | null = null;
+  private conectando: Promise<'ok' | 'sem_trava' | 'sem_pendentes' | 'falhou'> | null = null;
   private emAndamento = 0;
   private jaReabriu = false;
   private semTravaEm: number | null = null;
@@ -189,7 +202,7 @@ class ConexaoBaileys implements Conexao {
     this.criarSocket = o.criarSocket ?? ((cfg) => makeWASocket(cfg));
     this.agora = o.agora ?? Date.now;
     this.sessao = usarSessaoSqlite(o.db);
-    this.trava = new Trava(path.join(o.pasta, 'trava'));
+    this.trava = new Trava(path.join(o.pasta, 'trava'), o.trava);
     this.logger = criarLogger();
   }
 
@@ -201,8 +214,14 @@ class ConexaoBaileys implements Conexao {
     return { estado: this.estadoAtual(), progresso: p == null ? null : Number(p), ultimaSincronizacao: this.dadosAte() };
   }
 
+  /** Relê as credenciais do banco quando este processo não tem socket (ver comentário da classe). */
+  private atualizarCreds(): void {
+    if (!this.sock) this.sessao.recarregar();
+  }
+
   private estadoAtual(): EstadoWhatsapp {
     if (this.pareando || this.emSyncInicial) return 'sincronizando';
+    this.atualizarCreds();
     if (this.armazem.lerEstado('sessao_encerrada') === '1') return 'sessao_encerrada';
     if (!this.sessao.pareado()) return 'nao_conectado';
     if (this.semTravaEm != null && this.agora() - this.semTravaEm < OCIOSIDADE_MS && !this.trava.dona()) {
@@ -321,6 +340,7 @@ class ConexaoBaileys implements Conexao {
     if (this.armazem.lerEstado('sessao_encerrada') === '1') {
       throw new ErroWhatsapp('sessao_encerrada', MSG_SESSAO_ENCERRADA);
     }
+    this.atualizarCreds();
     if (!this.sessao.pareado()) throw new ErroWhatsapp('nao_conectado', MSG_NAO_CONECTADO);
   }
 
@@ -328,13 +348,20 @@ class ConexaoBaileys implements Conexao {
    * Garante o socket e espera as pendências. Chamadas simultâneas recebem a mesma promessa;
    * quem chega depois espera só o que falta do prazo.
    */
-  private conectar(): Promise<'ok' | 'sem_trava' | 'sem_pendentes'> {
+  private conectar(): Promise<'ok' | 'sem_trava' | 'sem_pendentes' | 'falhou'> {
     if (this.sock && this.pendentesOk) return Promise.resolve('ok');
     if (this.conectando) return this.conectando;
     this.conectando = (async () => {
       if (!this.sock) {
         if (!(await this.obterTrava())) return 'sem_trava' as const;
-        this.ligarSocket();
+        // outro caminho (desconectar) pode ter criado o socket enquanto esperávamos a trava
+        if (!this.sock) {
+          try {
+            this.ligarSocket();
+          } catch {
+            return 'falhou' as const; // a leitura segue pelo banco; o envio lança `falha`
+          }
+        }
       }
       return (await this.sinalPendentes.esperar(ESPERA_PENDENTES_MS)) ? ('ok' as const) : ('sem_pendentes' as const);
     })().finally(() => {
@@ -379,13 +406,25 @@ class ConexaoBaileys implements Conexao {
       this.pareando = null;
       throw new ErroWhatsapp('em_uso', MSG_EM_USO);
     }
+    // Enquanto esperávamos a trava, outro processo pode ter terminado um pareamento (as
+    // credenciais acabaram de ser relidas em obterTrava). Apagar agora destruiria a sessão dele.
+    if (this.sessao.pareado()) {
+      this.pareando = null;
+      this.pararTudo();
+      throw new ErroWhatsapp('falha', MSG_JA_CONECTADO);
+    }
     this.emSyncInicial = true;
     this.armazem.gravarEstado('sync_progresso', '0');
     this.limparTeto();
     this.timerTeto = setTimeout(() => this.aoTeto(), TETO_SYNC_INICIAL_MS);
     this.timerTeto.unref?.();
     this.sessao.apagar(); // antes do socket: ele lê as credenciais novas ao ser criado
-    this.ligarSocket();
+    try {
+      this.ligarSocket();
+    } catch (e) {
+      this.abortarPareamento();
+      throw e;
+    }
 
     if (!(await this.sinalQr.esperar(ESPERA_QR_MS)) || !this.sock) {
       this.abortarPareamento();
@@ -429,29 +468,70 @@ class ConexaoBaileys implements Conexao {
 
   // ---------- socket ----------
 
+  /**
+   * Cria o socket e liga os ouvintes. Um socket anterior é encerrado antes: nunca há dois.
+   * Se a criação falhar, fecha tudo (inclusive a trava, que senão ficaria sendo renovada para
+   * sempre) e lança `falha`.
+   */
   private ligarSocket(): void {
-    const sock = this.criarSocket({
-      auth: this.sessao.state,
-      logger: this.logger,
-      browser: Browsers.macOS('Desktop'),
-      syncFullHistory: true,
-      markOnlineOnConnect: false,
-      getMessage: async (key) => this.mensagemGuardada(key),
-    });
+    this.largarSocket();
+    let sock: SocketMinimo | null = null;
+    let desligarSync: (() => void) | null = null;
+    try {
+      const novo = this.criarSocket({
+        auth: this.sessao.state,
+        logger: this.logger,
+        browser: Browsers.macOS('Desktop'),
+        syncFullHistory: true,
+        markOnlineOnConnect: false,
+        getMessage: async (key) => this.mensagemGuardada(key),
+      });
+      sock = novo;
+      desligarSync = ligarSincronizador(novo.ev, this.armazem, (p) => this.aoProgresso(p), this.agora);
+      const sync = desligarSync;
+      const aoCreds = () => this.sessao.salvarCreds();
+      const aoConexao = (u: Partial<ConnectionState>) => this.aoAtualizarConexao(novo, u);
+      novo.ev.on('creds.update', aoCreds);
+      novo.ev.on('connection.update', aoConexao);
+      this.desligarSocket = () => {
+        sync();
+        novo.ev.off('creds.update', aoCreds);
+        novo.ev.off('connection.update', aoConexao);
+      };
+    } catch (e) {
+      this.logger.warn({ err: e }, 'falha ao criar o socket');
+      try { desligarSync?.(); } catch { /* o emissor já está quebrado */ }
+      if (sock) encerrarSock(sock);
+      this.desligarSocket = null;
+      this.pararTudo();
+      throw new ErroWhatsapp('falha', MSG_SEM_CONEXAO);
+    }
     this.sock = sock;
     this.aberto = false;
     this.pendentesOk = false;
-    const desligarSync = ligarSincronizador(sock.ev, this.armazem, (p) => this.aoProgresso(p), this.agora);
-    const aoCreds = () => this.sessao.salvarCreds();
-    const aoConexao = (u: Partial<ConnectionState>) => this.aoAtualizarConexao(sock, u);
-    sock.ev.on('creds.update', aoCreds);
-    sock.ev.on('connection.update', aoConexao);
-    this.desligarSocket = () => {
-      desligarSync();
-      sock.ev.off('creds.update', aoCreds);
-      sock.ev.off('connection.update', aoConexao);
-    };
     this.tocar();
+  }
+
+  /** Reabertura vinda de um fechamento; se não der para criar o socket, desiste do que dependia dele. */
+  private reabrir(): void {
+    try {
+      this.ligarSocket();
+    } catch {
+      if (this.pareando) this.abortarPareamento();
+      this.emSyncInicial = false;
+      this.limparTeto();
+    }
+  }
+
+  /** Solta o socket atual (se houver): tira os ouvintes e encerra. Não mexe na trava. */
+  private largarSocket(): void {
+    const sock = this.sock;
+    this.desligarSocket?.();
+    this.desligarSocket = null;
+    this.sock = null;
+    this.aberto = false;
+    this.pendentesOk = false;
+    if (sock) encerrarSock(sock);
   }
 
   /** Para o Baileys reenviar ou decifrar: só devolve se o `fromMe` bate com a chave. */
@@ -497,7 +577,7 @@ class ConexaoBaileys implements Conexao {
     this.pendentesOk = false;
 
     if (codigo === DisconnectReason.restartRequired) {
-      this.ligarSocket(); // normal logo depois de parear
+      this.reabrir(); // normal logo depois de parear
       return;
     }
     if (this.pareando) {
@@ -517,7 +597,7 @@ class ConexaoBaileys implements Conexao {
     if ((this.emAndamento > 0 || this.emSyncInicial) && !this.jaReabriu) {
       this.logger.warn(`conexão caiu (código ${codigo ?? '-'}); reabrindo`);
       this.jaReabriu = true;
-      this.ligarSocket();
+      this.reabrir();
       return;
     }
     this.logger.warn(`conexão fechada (código ${codigo ?? '-'})`);
@@ -546,6 +626,9 @@ class ConexaoBaileys implements Conexao {
       return false;
     }
     this.semTravaEm = null;
+    // Credenciais do banco, não as que este processo leu antes: outro processo pode ter usado a
+    // sessão (chaves, contadores, me.lid) enquanto a trava era dele.
+    if (!this.sock) this.sessao.recarregar();
     if (this.timerRenovar) clearInterval(this.timerRenovar);
     this.timerRenovar = setInterval(() => {
       if (!this.trava.dona()) {
@@ -564,13 +647,7 @@ class ConexaoBaileys implements Conexao {
   private pararTudo(): void {
     if (this.timerOcioso) clearTimeout(this.timerOcioso);
     this.timerOcioso = null;
-    const sock = this.sock;
-    this.desligarSocket?.();
-    this.desligarSocket = null;
-    this.sock = null;
-    this.aberto = false;
-    this.pendentesOk = false;
-    if (sock) void sock.end(undefined).catch(() => {});
+    this.largarSocket();
     if (this.timerRenovar) clearInterval(this.timerRenovar);
     this.timerRenovar = null;
     this.trava.liberar();
@@ -592,6 +669,7 @@ class ConexaoBaileys implements Conexao {
     this.emSyncInicial = false;
     this.limparTeto();
 
+    this.atualizarCreds();
     if (this.sessao.pareado()) {
       const sock = await this.socketParaSair();
       if (sock) {
@@ -604,7 +682,7 @@ class ConexaoBaileys implements Conexao {
         } catch (e) {
           this.logger.warn({ err: e }, 'logout falhou; apagando só a sessão local');
         }
-        void sock.end(undefined).catch(() => {});
+        encerrarSock(sock);
       }
     }
     this.pararTudo();
@@ -625,7 +703,13 @@ class ConexaoBaileys implements Conexao {
   private async socketParaSair(): Promise<SocketMinimo | null> {
     if (!this.sock) {
       if (!(await this.obterTrava())) return null;
-      this.ligarSocket();
+      if (!this.sock) {
+        try {
+          this.ligarSocket();
+        } catch {
+          return null;
+        }
+      }
     }
     if (!this.aberto && !(await this.sinalAberto.esperar(ESPERA_PENDENTES_MS))) return null;
     return this.sock;

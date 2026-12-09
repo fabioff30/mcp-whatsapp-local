@@ -23,6 +23,8 @@ const NAO_CONECTADO =
 const EM_USO = 'O WhatsApp está em uso por outro aplicativo; tente de novo em instantes.';
 const AGORA = new Date('2026-12-09T12:00:00Z').getTime();
 const ANTIGA_MS = AGORA - 10 * 60_000;
+/** `account` só existe depois do pair-success; é o que marca a sessão como pareada. */
+const CONTA = { details: Buffer.from('conta') };
 
 let pasta: string;
 let db: DatabaseSync;
@@ -48,12 +50,21 @@ afterEach(async () => {
   rmSync(pasta, { recursive: true, force: true });
 });
 
+/** Fábrica de sockets falsos que registra em `sockets`/`configs`. */
+const fabrica = (cfg: any) => {
+  configs.push(cfg);
+  const f = socketFalso();
+  sockets.push(f);
+  return f.sock;
+};
+
 function montar(o: { pareado?: boolean; ultimaMs?: number; arquivo?: boolean } = {}): Conexao {
   db = abrirBanco(o.arquivo ? path.join(pasta, 'dados.db') : ':memory:');
   armazem = new Armazem(db);
   if (o.pareado) {
     const s = usarSessaoSqlite(db);
     s.state.creds.me = { id: '5584900000001:1@s.whatsapp.net', name: 'Teste' };
+    s.state.creds.account = CONTA;
     s.salvarCreds();
   }
   if (o.ultimaMs != null) armazem.gravarEstado('ultima_sincronizacao', String(o.ultimaMs));
@@ -61,12 +72,7 @@ function montar(o: { pareado?: boolean; ultimaMs?: number; arquivo?: boolean } =
     armazem,
     db,
     pasta,
-    criarSocket: (cfg) => {
-      configs.push(cfg);
-      const f = socketFalso();
-      sockets.push(f);
-      return f.sock;
-    },
+    criarSocket: fabrica,
   });
   return conexao;
 }
@@ -247,6 +253,7 @@ describe('pareamento', () => {
 
     // o Baileys grava as credenciais do pareamento e pede para reiniciar
     configs[0].auth.creds.me = { id: '5584900000001:7@s.whatsapp.net', name: 'Teste' };
+    configs[0].auth.creds.account = CONTA;
     sockets[0].emitir('creds.update', { me: configs[0].auth.creds.me });
     sockets[0].emitir('connection.update', { isNewLogin: true, qr: undefined });
     sockets[0].emitir('connection.update', fechouCom(515));
@@ -277,6 +284,7 @@ describe('pareamento', () => {
     sockets[0].emitir('connection.update', { qr: 'QR-1' });
     await p;
     configs[0].auth.creds.me = { id: '5584900000001:7@s.whatsapp.net', name: 'Teste' };
+    configs[0].auth.creds.account = CONTA;
     sockets[0].emitir('connection.update', fechouCom(515));
     sockets[1].emitir('connection.update', { connection: 'open' });
     sockets[1].emitir('messaging-history.set', { chats: [], contacts: [], messages: [], progress: 10 });
@@ -411,5 +419,137 @@ describe('logger', () => {
     expect(criarLogger(undefined, { write: () => {} }).level).toBe('warn');
     vi.stubEnv('MCP_WHATSAPP_LOG', 'debug');
     expect(criarLogger(undefined, { write: () => {} }).level).toBe('debug');
+  });
+});
+
+describe('vários processos no mesmo banco', () => {
+  const vivo = () => true;
+
+  it('me sem account (código pedido, pareamento não concluído) não conta como pareado', async () => {
+    const c = montar();
+    const s = usarSessaoSqlite(db);
+    s.state.creds.me = { id: '5584900000001@s.whatsapp.net', name: '~' };
+    s.salvarCreds();
+    expect(c.estado().estado).toBe('nao_conectado');
+    await expect(c.garantirAtualizado()).rejects.toMatchObject({ codigo: 'nao_conectado' });
+    const p = c.parearPorCodigo('5584900000001');
+    await vi.advanceTimersByTimeAsync(0);
+    sockets[0].emitir('connection.update', { qr: 'QR-1' });
+    expect(await p).toBe('ABCD-EFGH');
+  });
+
+  it('o outro processo vê o pareamento feito pelo primeiro e não apaga a sessão dele', async () => {
+    db = abrirBanco(path.join(pasta, 'dados.db'));
+    armazem = new Armazem(db);
+    const dbB = abrirBanco(path.join(pasta, 'dados.db'));
+    const a = criarConexao({ armazem, db, pasta, criarSocket: fabrica, trava: { pid: 900001, vivo } });
+    const b = criarConexao({ armazem: new Armazem(dbB), db: dbB, pasta, criarSocket: fabrica, trava: { pid: 900002, vivo } });
+    conexao = a;
+    try {
+      expect(b.estado().estado).toBe('nao_conectado');
+
+      // A começa a parear e fica com a trava
+      const pa = a.parearPorCodigo('5584900000001');
+      await vi.advanceTimersByTimeAsync(0);
+      sockets[0].emitir('connection.update', { qr: 'QR-1' });
+      await pa;
+
+      // B (que começou sem sessão) também tenta parear e fica esperando a trava
+      const pb = b.parearPorCodigo('5584900000002').catch((e) => e);
+      await vi.advanceTimersByTimeAsync(0);
+
+      // A conclui o pareamento e solta a trava
+      configs[0].auth.creds.me = { id: '5584900000001:7@s.whatsapp.net', name: 'Teste' };
+      configs[0].auth.creds.account = CONTA;
+      sockets[0].emitir('creds.update', { me: configs[0].auth.creds.me });
+      sockets[0].emitir('connection.update', fechouCom(515));
+      sockets[1].emitir('connection.update', { connection: 'open' });
+      await a.fechar();
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(await pb).toMatchObject({ codigo: 'falha' });
+      expect(sockets).toHaveLength(2); // B não criou socket
+      expect(usarSessaoSqlite(dbB).pareado()).toBe(true);
+      expect(usarSessaoSqlite(dbB).state.creds.me?.id).toBe('5584900000001:7@s.whatsapp.net');
+      expect(existsSync(caminhoTrava())).toBe(false); // B soltou a trava ao desistir
+      expect(b.estado().estado).toBe('pronto');
+    } finally {
+      await b.fechar();
+      dbB.close();
+    }
+  });
+
+  it('o socket nasce com as credenciais atuais do banco, não com as lidas no início', async () => {
+    const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
+    // outro processo usou a sessão e avançou os contadores
+    const outro = usarSessaoSqlite(db);
+    outro.state.creds.nextPreKeyId = 4242;
+    outro.state.creds.me = { id: '5584900000001:1@s.whatsapp.net', name: 'Teste', lid: '123:1@lid' };
+    outro.salvarCreds();
+
+    await abrirPronto(c);
+    expect(configs[0].auth.creds.nextPreKeyId).toBe(4242);
+    expect(configs[0].auth.creds.me.lid).toBe('123:1@lid');
+  });
+
+  it('sessão apagada por outro processo: este deixa de se ver pareado', async () => {
+    const c = montar({ pareado: true, ultimaMs: AGORA });
+    expect(c.estado().estado).toBe('pronto');
+    usarSessaoSqlite(db).apagar();
+    expect(c.estado().estado).toBe('nao_conectado');
+    await expect(c.garantirAtualizado()).rejects.toMatchObject({ codigo: 'nao_conectado' });
+  });
+});
+
+describe('ciclo de vida do socket', () => {
+  it('conectar e desconectar esperando a mesma trava não deixam dois sockets vivos', async () => {
+    const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
+    writeFileSync(caminhoTrava(), JSON.stringify({ pid: process.ppid, batida: Date.now() }));
+    const leitura = c.garantirAtualizado();
+    const saida = c.desconectar(false);
+    await vi.advanceTimersByTimeAsync(0);
+    rmSync(caminhoTrava()); // o outro processo solta a trava
+    await vi.advanceTimersByTimeAsync(300);
+
+    const vivos = sockets.filter((f) => !f.enviados.some((x) => x.metodo === 'end'));
+    expect(vivos).toHaveLength(1);
+    vivos[0].emitir('connection.update', { connection: 'open' });
+    await saida;
+    await leitura;
+    expect(vivos[0].enviados.map((x) => x.metodo)).toContain('logout');
+    expect(existsSync(caminhoTrava())).toBe(false);
+  });
+
+  it('criarSocket que lança solta a trava e não deixa timers', async () => {
+    db = abrirBanco(':memory:');
+    armazem = new Armazem(db);
+    const s = usarSessaoSqlite(db);
+    s.state.creds.account = CONTA;
+    s.salvarCreds();
+    const c = criarConexao({ armazem, db, pasta, criarSocket: () => { throw new Error('quebrado'); } });
+    conexao = c;
+
+    expect(await c.garantirAtualizado()).toEqual({ atualizado: false, dadosAte: null });
+    expect(existsSync(caminhoTrava())).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    await expect(c.enviarTexto('5584900000002@s.whatsapp.net', 'oi')).rejects.toMatchObject({ codigo: 'falha' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('sincronizador que falha ao ligar encerra o socket criado e solta a trava', async () => {
+    db = abrirBanco(':memory:');
+    armazem = new Armazem(db);
+    const s = usarSessaoSqlite(db);
+    s.state.creds.account = CONTA;
+    s.salvarCreds();
+    const end = vi.fn(async () => {});
+    const c = criarConexao({ armazem, db, pasta, criarSocket: () => ({ ev: {}, end }) as any });
+    conexao = c;
+
+    expect((await c.garantirAtualizado()).atualizado).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(end).toHaveBeenCalled();
+    expect(existsSync(caminhoTrava())).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

@@ -18,6 +18,12 @@ export type SessaoSqlite = {
   state: AuthenticationState;
   salvarCreds(): void;
   apagar(): void;
+  /**
+   * Lê de novo as credenciais do banco. Outro processo (outro cliente MCP) pode ter pareado ou
+   * atualizado a sessão. Só chame sem socket aberto: o socket guarda o objeto antigo.
+   */
+  recarregar(): void;
+  /** Pareamento concluído: `account` só é gravado no pair-success (`me` aparece antes, no pedido de código). */
   pareado(): boolean;
 };
 
@@ -42,10 +48,11 @@ export function usarSessaoSqlite(db: DatabaseSync): SessaoSqlite {
     return tipo === 'app-state-sync-key' && v ? proto.Message.AppStateSyncKeyData.fromObject(v) : v;
   };
 
-  const salvos = ler.get(TIPO_CREDS, ID_CREDS) as { valor: string } | undefined;
-  let creds: AuthenticationCreds = salvos
-    ? JSON.parse(salvos.valor, BufferJSON.reviver)
-    : initAuthCreds();
+  const lerCreds = (): AuthenticationCreds | null => {
+    const salvos = ler.get(TIPO_CREDS, ID_CREDS) as { valor: string } | undefined;
+    return salvos ? JSON.parse(salvos.valor, BufferJSON.reviver) : null;
+  };
+  let creds: AuthenticationCreds = lerCreds() ?? initAuthCreds();
 
   const state: AuthenticationState = {
     // getter: depois de apagar(), quem lê state.creds enxerga as credenciais novas
@@ -91,6 +98,13 @@ export function usarSessaoSqlite(db: DatabaseSync): SessaoSqlite {
       transacao(() => { db.exec('DELETE FROM sessao'); });
       creds = initAuthCreds();
     },
-    pareado() { return !!creds.registered || !!creds.me; },
+    recarregar() {
+      const salvos = lerCreds();
+      if (salvos) creds = salvos;
+      // Sem linha no banco: só troca se a cópia em memória era de uma sessão pareada (apagada por
+      // outro processo). Credenciais novas e não pareadas não precisam ser geradas de novo.
+      else if (creds.account) creds = initAuthCreds();
+    },
+    pareado() { return !!creds.account; },
   };
 }

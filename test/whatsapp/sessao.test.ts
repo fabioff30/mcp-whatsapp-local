@@ -20,6 +20,7 @@ describe('sessão do Baileys no SQLite', () => {
       const db1 = abrirBanco(caminho);
       const s1 = usarSessaoSqlite(db1);
       s1.state.creds.me = { id: '5584900000001:1@s.whatsapp.net', name: 'Teste' };
+      s1.state.creds.account = { details: Buffer.from('conta') };
       s1.salvarCreds();
       const chave = Buffer.from(s1.state.creds.noiseKey.private);
       db1.close();
@@ -83,7 +84,7 @@ describe('sessão do Baileys no SQLite', () => {
   it('apagar limpa tudo e pareado() volta a false', async () => {
     const db = abrirBanco(':memory:');
     const s = usarSessaoSqlite(db);
-    s.state.creds.registered = true;
+    s.state.creds.account = { details: Buffer.from('conta') };
     s.salvarCreds();
     await s.state.keys.set({ 'lid-mapping': { a: 'b@lid' } } as any);
     expect(s.pareado()).toBe(true);
@@ -92,5 +93,37 @@ describe('sessão do Baileys no SQLite', () => {
     expect((db.prepare('SELECT COUNT(*) AS n FROM sessao').get() as any).n).toBe(0);
     expect(await s.state.keys.get('lid-mapping', ['a'])).toEqual({});
     expect(usarSessaoSqlite(db).pareado()).toBe(false);
+  });
+
+  it('me sem account (pedido de código sem pair-success) não conta como pareado', () => {
+    const db = abrirBanco(':memory:');
+    const s = usarSessaoSqlite(db);
+    s.state.creds.me = { id: '5584900000001@s.whatsapp.net', name: '~' };
+    s.state.creds.registered = true;
+    s.salvarCreds();
+    expect(s.pareado()).toBe(false);
+    expect(usarSessaoSqlite(db).pareado()).toBe(false);
+  });
+
+  it('recarregar enxerga o que outra instância gravou ou apagou', () => {
+    const db = abrirBanco(':memory:');
+    const a = usarSessaoSqlite(db);
+    const b = usarSessaoSqlite(db);
+    a.state.creds.account = { details: Buffer.from('conta') };
+    a.state.creds.nextPreKeyId = 999;
+    a.salvarCreds();
+    expect(b.pareado()).toBe(false);
+    b.recarregar();
+    expect(b.pareado()).toBe(true);
+    expect(b.state.creds.nextPreKeyId).toBe(999);
+
+    a.apagar();
+    b.recarregar();
+    expect(b.pareado()).toBe(false);
+
+    // sem linha e sem sessão pareada em memória: mantém as credenciais (não gera chaves de novo)
+    const antes = b.state.creds;
+    b.recarregar();
+    expect(b.state.creds).toBe(antes);
   });
 });
