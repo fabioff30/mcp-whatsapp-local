@@ -44,3 +44,12 @@ describe('catálogo de ferramentas', () => {
     expect(status.annotations.readOnlyHint).toBe(true);
   });
 });
+
+describe('servidor', () => {
+  it('anuncia a versão do package.json', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+    const { cliente } = await conectar(deps(armazemSemeado()));
+    expect(cliente.getServerVersion()).toMatchObject({ name: 'mcp-whatsapp-local', version });
+  });
+});

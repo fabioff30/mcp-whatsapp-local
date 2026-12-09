@@ -173,6 +173,7 @@ describe('cli', () => {
     await cliente.connect(transporte);
 
     expect(cliente.getServerVersion()?.name).toBe('mcp-whatsapp-local');
+    expect(cliente.getServerVersion()?.version).toBe(JSON.parse(readFileSync(path.join(RAIZ, 'package.json'), 'utf8')).version);
     const { tools } = await cliente.listTools();
     expect(tools).toHaveLength(11);
 

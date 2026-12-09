@@ -45,5 +45,7 @@ writeFileSync(
 );
 
 rmSync(saida, { force: true });
-executar(npx, ['--yes', '@anthropic-ai/mcpb', 'pack', build, saida], raiz);
+// Versão fixa: o pacote gerado não pode mudar com uma versão nova da ferramenta.
+const MCPB = '@anthropic-ai/mcpb@2.1.2';
+executar(npx, ['--yes', MCPB, 'pack', build, saida], raiz);
 console.log(`${saida}: ${(statSync(saida).size / 1024 / 1024).toFixed(1)} MB`);

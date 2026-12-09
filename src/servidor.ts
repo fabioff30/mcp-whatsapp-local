@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import pino from 'pino';
@@ -5,6 +6,9 @@ import { ErroEntrada } from './dominio/erros.js';
 import { FERRAMENTAS } from './ferramentas/index.js';
 import { RespostaComImagem, type Deps, type Ferramenta } from './ferramentas/base.js';
 import { ErroWhatsapp } from './whatsapp/tipos.js';
+
+/** Versão do package.json (fica um nível acima de src/ e de dist/, também no pacote .mcpb). */
+const VERSAO: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 const ERRO_INESPERADO = 'Erro inesperado. Tente de novo; se continuar, veja a seção "Problemas" do README.';
 
@@ -64,7 +68,7 @@ export function criarServidor(
   ferramentas: Ferramenta<any>[] = FERRAMENTAS,
   registrarErro: RegistrarErro = registrarNoStderr,
 ): McpServer {
-  const servidor = new McpServer({ name: 'mcp-whatsapp-local', title: 'WhatsApp (local)', version: '0.1.0' });
+  const servidor = new McpServer({ name: 'mcp-whatsapp-local', title: 'WhatsApp (local)', version: VERSAO });
   for (const f of ferramentas) {
     servidor.registerTool(
       f.nome,
