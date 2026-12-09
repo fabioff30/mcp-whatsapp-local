@@ -852,6 +852,50 @@ describe('timers e eventos não derrubam o servidor', () => {
     expect(existsSync(caminhoTrava())).toBe(false); // fechou e soltou a trava antes de apagar a sessão
   });
 
+  it('falha ao gravar o fim do pareamento não impede o resto da abertura', async () => {
+    const c = montar();
+    const p = c.parearPorCodigo('5584900000001');
+    await vi.advanceTimersByTimeAsync(0);
+    sockets[0].emitir('connection.update', { qr: 'QR-1' });
+    await p;
+    configs[0].auth.creds.me = { id: '5584900000001:7@s.whatsapp.net', name: 'Teste' };
+    configs[0].auth.creds.account = CONTA;
+    sockets[0].emitir('connection.update', fechouCom(515));
+
+    const gravar = armazem.gravarEstado.bind(armazem);
+    vi.spyOn(armazem, 'gravarEstado').mockImplementation((chave: string, valor: string) => {
+      if (chave === 'sessao_encerrada') throw ocupado();
+      gravar(chave, valor);
+    });
+    sockets[1].emitir('connection.update', { connection: 'open', receivedPendingNotifications: true });
+    expect(c.qrAtual()).toBeNull();
+    expect(armazem.lerEstado('ultima_sincronizacao')).toBe(String(AGORA)); // as pendências foram tratadas
+    expect(c.estado().estado).toBe('sincronizando'); // pareado, trazendo o histórico
+  });
+
+  it('trava perdida no meio do pareamento desfaz o pareamento (não fica "sincronizando")', async () => {
+    const c = montar();
+    const p = c.parearPorCodigo('5584900000001');
+    await vi.advanceTimersByTimeAsync(0);
+    sockets[0].emitir('connection.update', { qr: 'QR-1' });
+    await p;
+    expect(c.estado().estado).toBe('sincronizando');
+
+    // Outro processo vivo tomou a trava (a nossa ficou velha) e pareou.
+    writeFileSync(caminhoTrava(), JSON.stringify({ pid: process.ppid, batida: Date.now() }));
+    const outro = usarSessaoSqlite(db);
+    outro.state.creds.me = { id: '5584900000009:3@s.whatsapp.net', name: 'Outro' };
+    outro.state.creds.account = CONTA;
+    outro.salvarCreds();
+
+    await vi.advanceTimersByTimeAsync(VIDA_TRAVA_MS / 3);
+    expect(metodos(0)).toContain('end');
+    expect(c.estado().estado).not.toBe('sincronizando');
+    expect(c.qrAtual()).toBeNull();
+    expect(JSON.parse(readFileSync(caminhoTrava(), 'utf8')).pid).toBe(process.ppid); // a do outro ficou
+    expect(usarSessaoSqlite(db).state.creds.me?.id).toBe('5584900000009:3@s.whatsapp.net'); // sessão do outro intacta
+  });
+
   it('falha de banco quando o teto do pareamento estoura não derruba nada', async () => {
     const c = montar();
     const p = c.parearPorCodigo('5584900000001');

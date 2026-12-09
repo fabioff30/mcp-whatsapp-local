@@ -608,14 +608,22 @@ class ConexaoBaileys implements Conexao {
     if (u.connection === 'open') {
       this.aberto = true;
       this.jaReabriu = false;
-      if (this.pareando) {
+      const acabouDeParear = this.pareando != null;
+      if (acabouDeParear) {
         // pareamento concluído; a sincronização inicial segue (emSyncInicial)
         this.pareando = null;
         this.qr = null;
-        this.armazem.gravarEstado('sessao_encerrada', '0');
       }
       this.sinalAberto.disparar(true);
       this.tocar();
+      // Por último e à parte: um banco ocupado aqui não pode impedir o resto da abertura.
+      if (acabouDeParear) {
+        try {
+          this.armazem.gravarEstado('sessao_encerrada', '0');
+        } catch (e) {
+          this.logger.warn({ err: e }, 'não consegui gravar o fim do pareamento');
+        }
+      }
     }
     if (u.receivedPendingNotifications === true) {
       this.pendentesOk = true;
@@ -700,6 +708,12 @@ class ConexaoBaileys implements Conexao {
         if (!this.trava.dona()) {
           // outro processo tomou a trava (a nossa ficou velha): não pode haver dois sockets
           this.logger.warn('trava perdida; fechando a conexão');
+          // Desfaz o pareamento ou a sincronização inicial daqui, mas sem apagar nem gravar
+          // credenciais (como abortarPareamento faria): agora a sessão no banco é do outro.
+          this.pareando = null;
+          this.qr = null;
+          this.emSyncInicial = false;
+          this.limparTeto();
           this.pararTudo();
           return;
         }
