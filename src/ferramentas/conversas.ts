@@ -5,9 +5,9 @@ import { ehGrupo, numeroDoJid } from '../dominio/jid.js';
 import { paraMensagem } from '../dominio/mensagens.js';
 import { encurtar } from '../dominio/texto.js';
 import { AVISO_TERCEIROS, atualizar, definir } from './base.js';
+import { DATA } from './periodo.js';
 import { jidDaConversa } from './resolver.js';
 
-const DATA = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'use AAAA-MM-DD');
 
 /** Telefone da conversa: o próprio JID, ou o jid alternativo quando a conversa é @lid. */
 export function numeroDoChat(c: Pick<LinhaConversa, 'jid' | 'jidAlt'>): string | null {
@@ -25,6 +25,11 @@ function nomeDoContato(c: LinhaConversa, contatos: Map<string, LinhaContato>): s
   return k?.nome?.trim() || k?.pushName?.trim() || null;
 }
 
+/** Nome para mostrar: o da conversa, o do contato, o telefone ou, por fim, o jid. */
+export function nomeDaConversa(c: LinhaConversa, contatos: Map<string, LinhaContato>): string {
+  return c.nome?.trim() || nomeDoContato(c, contatos) || numeroDoChat(c) || c.jid;
+}
+
 function paraConversa(c: LinhaConversa, contatos: Map<string, LinhaContato>) {
   const ultima = c.ultima;
   const ts = tsDaConversa(c);
@@ -33,7 +38,7 @@ function paraConversa(c: LinhaConversa, contatos: Map<string, LinhaContato>) {
   const trecho = m ? m.texto.trim() || `[${m.tipo}]` : null;
   return {
     jid: c.jid,
-    nome: c.nome?.trim() || nomeDoContato(c, contatos) || numero || c.jid,
+    nome: nomeDaConversa(c, contatos),
     grupo: ehGrupo(c.jid),
     numero,
     nao_lidas: c.naoLidas,
