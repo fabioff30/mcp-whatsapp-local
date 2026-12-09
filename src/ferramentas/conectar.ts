@@ -12,6 +12,11 @@ import { definir, RespostaComImagem } from './base.js';
 const ESPERA_QR_MS = 15_000;
 const PASSO_QR_MS = 100;
 
+const MSG_JA_CONECTADO = 'Seu WhatsApp já está conectado. Para usar outro número, peça primeiro para desconectar o WhatsApp.';
+const MSG_EM_ANDAMENTO =
+  'Já há uma conexão em andamento. Se você ainda não confirmou no celular, termine por lá com o código ou o QR que recebeu. ' +
+  'Se já confirmou, o histórico está chegando: peça para ver o status do WhatsApp.';
+
 const instrucoesCodigo = (codigo: string) =>
   `No celular, abra o WhatsApp → Configurações (ou os três pontinhos) → Aparelhos conectados → Conectar aparelho → "Conectar com número de telefone" e digite o código ${codigo}. Depois me peça para ver o status.`;
 
@@ -32,9 +37,8 @@ export const conectarWhatsapp = definir({
   anotacoes: { readOnlyHint: false, openWorldHint: true },
   async executar(a, { conexao, pastaDados, pareamento }) {
     const { estado } = conexao.estado();
-    if (estado !== 'nao_conectado' && estado !== 'sessao_encerrada') {
-      throw new ErroEntrada('Seu WhatsApp já está conectado.');
-    }
+    if (estado === 'sincronizando') throw new ErroEntrada(MSG_EM_ANDAMENTO);
+    if (estado !== 'nao_conectado' && estado !== 'sessao_encerrada') throw new ErroEntrada(MSG_JA_CONECTADO);
 
     if (a.numero !== undefined && a.numero.trim() !== '') {
       const digitos = a.numero.trim();

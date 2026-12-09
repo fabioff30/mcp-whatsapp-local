@@ -22,10 +22,12 @@ body{font-family:system-ui,sans-serif;max-width:30rem;margin:2rem auto;padding:0
 #qr svg{width:18rem;height:18rem}
 ol{text-align:left;line-height:1.6}
 #ok{font-size:1.4rem;color:#0a7a3d}
+#expirou{font-size:1.2rem;color:#a33}
 </style></head><body>
 <h1>Conectar WhatsApp</h1>
 <div id="qr">Gerando o QR...</div>
 <p id="ok" hidden>Conectado! Pode fechar esta página.</p>
+<p id="expirou" hidden>O QR expirou. Peça de novo para conectar o WhatsApp (ou rode o comando de novo, se começou pelo terminal).</p>
 <ol id="passos">
 <li>No celular, abra o WhatsApp.</li>
 <li>Vá em Configurações (ou nos três pontinhos) e depois em Aparelhos conectados.</li>
@@ -40,6 +42,12 @@ async function atualizar(){
       document.getElementById('qr').hidden=true;
       document.getElementById('passos').hidden=true;
       document.getElementById('ok').hidden=false;
+      return;
+    }
+    if(e.expirado){
+      document.getElementById('qr').hidden=true;
+      document.getElementById('passos').hidden=true;
+      document.getElementById('expirou').hidden=false;
       return;
     }
     if(e.qr_svg) document.getElementById('qr').innerHTML=e.qr_svg;
@@ -62,6 +70,7 @@ function mesmoToken(recebido: string, esperado: string): boolean {
 export async function iniciarPaginaQr(o: OpcoesPagina): Promise<{ url: string; fechar(): Promise<void> }> {
   const token = randomBytes(16).toString('hex');
   const caminho = `/${token}`;
+  let teveQr = false;
 
   const servidor = http.createServer((req, res) => {
     const cabecalhos = {
@@ -78,9 +87,14 @@ export async function iniciarPaginaQr(o: OpcoesPagina): Promise<{ url: string; f
     } else if (ehEstado) {
       const qr = o.qrAtual();
       const conectado = o.conectado();
+      if (qr) teveQr = true;
+      // Já houve QR, ele sumiu e não conectou: o pareamento foi desfeito (QR expirou ou foi cancelado).
+      const expirado = teveQr && !qr && !conectado;
       (async () => {
         const qr_svg = qr && !conectado ? await QRCode.toString(qr, { type: 'svg' }) : null;
-        res.writeHead(200, { ...cabecalhos, 'Content-Type': 'application/json' }).end(JSON.stringify({ qr_svg, conectado }));
+        res
+          .writeHead(200, { ...cabecalhos, 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ qr_svg, conectado, expirado }));
       })().catch(() => res.writeHead(500, cabecalhos).end());
     } else {
       res.writeHead(404, cabecalhos).end();

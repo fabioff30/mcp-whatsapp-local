@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { garantirPasta, modeloWhisper, pastaDeDados } from '../src/config.js';
 
@@ -25,6 +25,14 @@ describe('pastaDeDados', () => {
       '/Users/a/Library/Application Support/mcp-whatsapp-local',
     );
   });
+  it('MCP_WHATSAPP_PASTA com ~ ou relativa vira caminho absoluto', () => {
+    const home = process.platform === 'win32' ? 'C:\\U\\a' : '/Users/a';
+    expect(pastaDeDados({ MCP_WHATSAPP_PASTA: '~' }, process.platform, home)).toBe(home);
+    expect(pastaDeDados({ MCP_WHATSAPP_PASTA: '~/dados/wa' }, process.platform, home)).toBe(join(home, 'dados', 'wa'));
+    expect(pastaDeDados({ MCP_WHATSAPP_PASTA: 'wa' }, process.platform, home)).toBe(resolve('wa'));
+    // "~nome" não é a pasta pessoal: fica como caminho relativo comum
+    expect(pastaDeDados({ MCP_WHATSAPP_PASTA: '~x' }, process.platform, home)).toBe(resolve('~x'));
+  });
   it('valor vazio ou "${user_config.pasta}" não substituído vale como ausente', () => {
     const padrao = '/Users/a/Library/Application Support/mcp-whatsapp-local';
     expect(pastaDeDados({ MCP_WHATSAPP_PASTA: '${user_config.pasta}' }, 'darwin', '/Users/a')).toBe(padrao);
@@ -43,6 +51,17 @@ describe('modeloWhisper', () => {
 });
 
 describe('garantirPasta', () => {
+  it.skipIf(process.platform === 'win32')('não muda as permissões de uma pasta que já existia (escolhida pela pessoa)', () => {
+    const raiz = mkdtempSync(join(tmpdir(), 'mwl-'));
+    try {
+      chmodSync(raiz, 0o755);
+      garantirPasta(raiz);
+      expect(statSync(raiz).mode & 0o777).toBe(0o755);
+    } finally {
+      rmSync(raiz, { recursive: true, force: true });
+    }
+  });
+
   it('cria a pasta (e as pais) com permissão 0700', () => {
     const raiz = mkdtempSync(join(tmpdir(), 'mwl-'));
     try {

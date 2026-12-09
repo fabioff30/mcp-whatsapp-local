@@ -21,14 +21,22 @@ function valorDefinido(v: string | undefined): string | undefined {
   return limpo && !limpo.startsWith('${') ? limpo : undefined;
 }
 
-/** Pasta onde ficam dados.db, modelos/, trava e qr.png. */
+/**
+ * Pasta onde ficam dados.db, modelos/, trava e qr.png. MCP_WHATSAPP_PASTA vira caminho absoluto
+ * (`~` no começo é a pasta pessoal): cada app inicia o servidor numa pasta de trabalho diferente,
+ * e um caminho relativo faria cada um usar um banco.
+ */
 export function pastaDeDados(
   env: Ambiente = process.env,
   plataforma: string = process.platform,
   home: string = os.homedir(),
 ): string {
   const pasta = valorDefinido(env.MCP_WHATSAPP_PASTA);
-  if (pasta) return pasta;
+  if (pasta) {
+    const p = plataforma === 'win32' ? path.win32 : path.posix;
+    const resto = /^~(?:[/\\](.*))?$/.exec(pasta);
+    return resto ? p.resolve(home, resto[1] ?? '') : p.resolve(pasta);
+  }
   if (plataforma === 'win32') {
     const base = env.APPDATA || path.win32.join(home, 'AppData', 'Roaming');
     return path.win32.join(base, NOME);
@@ -37,10 +45,14 @@ export function pastaDeDados(
   return path.posix.join(env.XDG_DATA_HOME || path.posix.join(home, '.local', 'share'), NOME);
 }
 
-/** Cria a pasta (com as pais) e deixa só o dono acessar. No Windows as permissões são ignoradas. */
+/**
+ * Cria a pasta (com as pais) e deixa só o dono acessar. Uma pasta que já existia (por exemplo,
+ * escolhida pela pessoa em MCP_WHATSAPP_PASTA) fica com as permissões que tinha; os arquivos
+ * dentro dela são criados só para o dono. No Windows as permissões são ignoradas.
+ */
 export function garantirPasta(p: string): void {
-  mkdirSync(p, { recursive: true, mode: 0o700 });
-  if (process.platform !== 'win32') chmodSync(p, 0o700);
+  const criada = mkdirSync(p, { recursive: true, mode: 0o700 });
+  if (criada !== undefined && process.platform !== 'win32') chmodSync(p, 0o700);
 }
 
 export function modeloWhisper(env: Ambiente = process.env): 'small' | 'base' {

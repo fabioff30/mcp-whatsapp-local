@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { abrirBanco } from './armazem/banco.js';
@@ -8,7 +9,24 @@ import { criarTranscritorLocal, type Transcritor } from './transcricao/whisper.j
 import { criarConexao } from './whatsapp/conexao.js';
 import type { Conexao } from './whatsapp/tipos.js';
 
-type Partes = { db: DatabaseSync; armazem: Armazem; conexao: Conexao; transcritor: Transcritor };
+type Partes = {
+  db: DatabaseSync;
+  armazem: Armazem;
+  conexao: Conexao;
+  transcritor: Transcritor;
+  /** Identidade (dispositivo e inode) do dados.db aberto, para notar quando outro app o apaga. */
+  arquivo: string | null;
+};
+
+/** Dispositivo e inode do arquivo, ou null se ele não existe. */
+function identidade(caminho: string): string | null {
+  try {
+    const st = statSync(caminho, { bigint: true });
+    return `${st.dev}:${st.ino}`;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Monta as dependências reais: pasta de dados, banco, armazém, conexão (que só conecta quando uma
@@ -18,25 +36,44 @@ type Partes = { db: DatabaseSync; armazem: Armazem; conexao: Conexao; transcrito
  * segue no ar, tudo é reaberto (com um banco novo) no próximo uso: `deps.armazem` e
  * `deps.transcritor` são getters e `deps.conexao` repassa para a conexão da vez. As ferramentas
  * leem `deps` a cada chamada, então passam a usar as partes novas sem saber de nada.
+ *
+ * Outro app (outro processo) também pode apagar os dados. Aqui o banco aberto continuaria
+ * apontando para o arquivo apagado (macOS e Linux deixam usar até fechar). Por isso, a cada uso,
+ * se o dados.db sumiu ou é outro arquivo, as partes são reabertas.
  */
 export function montarDeps(env: NodeJS.ProcessEnv = process.env): { deps: Deps; fechar(): Promise<void> } {
   const pasta = pastaDeDados(env);
   const modelo = modeloWhisper(env);
 
+  const caminhoDb = path.join(pasta, 'dados.db');
   const abrir = (): Partes => {
     garantirPasta(pasta);
-    const db = abrirBanco(path.join(pasta, 'dados.db'));
+    const db = abrirBanco(caminhoDb);
     const armazem = new Armazem(db);
     return {
       db,
       armazem,
       conexao: criarConexao({ armazem, db, pasta }),
       transcritor: criarTranscritorLocal({ pastaModelos: path.join(pasta, 'modelos'), modelo }),
+      arquivo: identidade(caminhoDb),
     };
   };
 
   let atual: Partes | null = abrir();
-  const partes = (): Partes => (atual ??= abrir());
+  const partes = (): Partes => {
+    if (atual && identidade(caminhoDb) !== atual.arquivo) {
+      // Apagado por outro app: solta o banco velho (o fechar da conexão é síncrono por dentro).
+      const velho = atual;
+      atual = null;
+      void velho.conexao.fechar().catch(() => {});
+      try {
+        velho.db.close();
+      } catch {
+        // já fechado
+      }
+    }
+    return (atual ??= abrir());
+  };
   const c = (): Conexao => partes().conexao;
 
   const conexao: Conexao = {

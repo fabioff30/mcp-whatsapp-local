@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { abrirBanco } from '../../src/armazem/banco.js';
 import { Armazem } from '../../src/armazem/armazem.js';
-import { MIGRACOES } from '../../src/armazem/esquema.js';
+import { MIGRACOES, migrar } from '../../src/armazem/esquema.js';
+import { DatabaseSync } from 'node:sqlite';
 import { armazemSemeado } from '../ajuda/armazem.js';
 import { linha } from '../ajuda/linhas.js';
 
@@ -138,6 +139,45 @@ describe('Armazém', () => {
       if (process.platform !== 'win32') expect(statSync(arq).mode & 0o777).toBe(0o600);
       dois.close();
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('dois processos migrando o mesmo banco novo ao mesmo tempo: o segundo não tenta criar as tabelas de novo', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'armazem-'));
+    const arq = join(dir, 'dados.db');
+    const a = new DatabaseSync(arq);
+    const b = new DatabaseSync(arq);
+    try {
+      a.exec('PRAGMA busy_timeout = 50');
+      b.exec('PRAGMA busy_timeout = 50');
+      // B lê user_version = 0 e, logo depois dessa leitura, A migra o banco inteiro.
+      let primeira = true;
+      const bComOutroNoMeio = {
+        exec: (sql: string) => b.exec(sql),
+        prepare: (sql: string) => {
+          const st = b.prepare(sql);
+          if (!/user_version/.test(sql) || !primeira) return st;
+          return {
+            get: () => {
+              const r = st.get();
+              primeira = false;
+              try {
+                migrar(a);
+              } catch {
+                // A esbarrou na transação de B: tentaria de novo na próxima abertura
+              }
+              return r;
+            },
+          };
+        },
+      } as unknown as DatabaseSync;
+
+      expect(() => migrar(bComOutroNoMeio)).not.toThrow();
+      expect(Number((b.prepare('PRAGMA user_version').get() as any).user_version)).toBe(MIGRACOES.length);
+    } finally {
+      a.close();
+      b.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });

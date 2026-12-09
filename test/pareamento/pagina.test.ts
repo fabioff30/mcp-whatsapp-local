@@ -45,9 +45,20 @@ describe('página do QR', () => {
 
   it('sem QR o svg é null e, conectado, não mostra mais o QR', async () => {
     const a = await subir({ qrAtual: () => null, conectado: () => false });
-    expect(await (await fetch(`${a.url}/estado`)).json()).toEqual({ qr_svg: null, conectado: false });
+    expect(await (await fetch(`${a.url}/estado`)).json()).toEqual({ qr_svg: null, conectado: false, expirado: false });
     const b = await subir({ qrAtual: () => 'x', conectado: () => true });
-    expect(await (await fetch(`${b.url}/estado`)).json()).toEqual({ qr_svg: null, conectado: true });
+    expect(await (await fetch(`${b.url}/estado`)).json()).toEqual({ qr_svg: null, conectado: true, expirado: false });
+  });
+
+  it('QR que some sem conectar (pareamento desfeito) vira expirado e a página avisa', async () => {
+    let qr: string | null = 'x';
+    const { url } = await subir({ qrAtual: () => qr, conectado: () => false });
+    expect(await (await fetch(`${url}/estado`)).json()).toMatchObject({ expirado: false });
+    qr = null;
+    expect(await (await fetch(`${url}/estado`)).json()).toEqual({ qr_svg: null, conectado: false, expirado: true });
+    const html = await (await fetch(url)).text();
+    expect(html).toContain('O QR expirou. Peça de novo para conectar o WhatsApp (ou rode o comando de novo, se começou pelo terminal).');
+    expect(html).toContain('e.expirado');
   });
 
   it('escuta só em 127.0.0.1', async () => {

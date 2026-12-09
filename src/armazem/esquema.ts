@@ -66,12 +66,24 @@ export const MIGRACOES: string[] = [
   `ALTER TABLE mensagens ADD COLUMN editada INTEGER NOT NULL DEFAULT 0;`,
 ];
 
-/** Aplica as migrações pendentes, cada uma numa transação. */
+const versao = (db: DatabaseSync) =>
+  Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+
+/**
+ * Aplica as migrações pendentes, cada uma numa transação. Dois apps podem abrir o banco novo ao
+ * mesmo tempo: cada passo pega a trava de escrita (BEGIN IMMEDIATE) e só então relê a versão,
+ * para não aplicar de novo uma migração que o outro acabou de fazer.
+ */
 export function migrar(db: DatabaseSync): void {
-  const atual = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
-  for (let v = atual; v < MIGRACOES.length; v++) {
-    db.exec('BEGIN');
+  if (versao(db) >= MIGRACOES.length) return;
+  for (;;) {
+    db.exec('BEGIN IMMEDIATE');
     try {
+      const v = versao(db);
+      if (v >= MIGRACOES.length) {
+        db.exec('COMMIT');
+        return;
+      }
       db.exec(MIGRACOES[v]);
       db.exec(`PRAGMA user_version = ${v + 1}`);
       db.exec('COMMIT');

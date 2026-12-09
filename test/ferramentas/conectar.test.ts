@@ -43,13 +43,23 @@ describe('conectar_whatsapp', () => {
   });
 
   it('já conectado recusa', async () => {
-    for (const estado of ['pronto', 'sincronizando', 'em_uso_por_outro_app'] as const) {
+    for (const estado of ['pronto', 'em_uso_por_outro_app'] as const) {
       const { d, conexao } = ambiente(estado);
       const r = await (await conectar(d)).chamar('conectar_whatsapp', { numero: '5584900000088' });
       expect(r.erro, estado).toBe(true);
-      expect(r.texto).toBe('Seu WhatsApp já está conectado.');
+      expect(r.texto).toBe('Seu WhatsApp já está conectado. Para usar outro número, peça primeiro para desconectar o WhatsApp.');
       expect(conexao.chamadas.map((c) => c.metodo)).not.toContain('parearPorCodigo');
     }
+  });
+
+  it('pareamento ou sincronização em andamento: explica em vez de dizer que já está conectado', async () => {
+    const { d, conexao } = ambiente('sincronizando');
+    const r = await (await conectar(d)).chamar('conectar_whatsapp', { numero: '5584900000088' });
+    expect(r.erro).toBe(true);
+    expect(r.texto).toBe(
+      'Já há uma conexão em andamento. Se você ainda não confirmou no celular, termine por lá com o código ou o QR que recebeu. Se já confirmou, o histórico está chegando: peça para ver o status do WhatsApp.',
+    );
+    expect(conexao.chamadas.map((c) => c.metodo)).not.toContain('parearPorCodigo');
   });
 
   it('sessão encerrada pode conectar de novo', async () => {

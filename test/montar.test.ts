@@ -79,6 +79,22 @@ describe('montarDeps', () => {
     },
   );
 
+  it('outro app apagou os dados: este percebe e passa a usar um banco novo', async () => {
+    const a = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
+    const b = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
+    fechar = async () => { await a.fechar(); await b.fechar(); };
+    b.deps.armazem.gravarEstado('marca', 'antiga');
+    const armazemAntes = b.deps.armazem;
+
+    expect(await a.deps.conexao.desconectar(true)).toEqual({ saiuDoCelular: true });
+    a.deps.armazem.gravarEstado('outro', 'x'); // A já recriou o banco
+
+    expect(b.deps.conexao.estado().estado).toBe('nao_conectado');
+    expect(b.deps.armazem === armazemAntes).toBe(false);
+    expect(b.deps.armazem.lerEstado('marca')).toBeNull();
+    expect(b.deps.armazem.lerEstado('outro')).toBe('x'); // mesmo arquivo que A
+  });
+
   it('fechar é idempotente e solta o banco', async () => {
     const m = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
     await m.fechar();
