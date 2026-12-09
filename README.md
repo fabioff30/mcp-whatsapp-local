@@ -235,16 +235,16 @@ Sem comando, ele roda o servidor. É assim que os aplicativos o iniciam; você n
 
 ## Como conectar o WhatsApp
 
-Você só faz isso uma vez. Há dois jeitos: com um código de 8 dígitos ou com o QR.
+Você só faz isso uma vez. Há dois jeitos: com um código de 8 letras e números ou com o QR.
 
-### Pelo código de 8 dígitos (pedindo ao assistente)
+### Pelo código (pedindo ao assistente)
 
 1. Numa conversa com o assistente, escreva algo como:
 
    > Conecta meu WhatsApp. Meu número é 5584900000088.
 
    Use o seu número no formato: 55 (o código do Brasil), o DDD e o número, tudo junto, só dígitos. Por exemplo, para (84) 90000-0088, escreva `5584900000088`.
-2. O assistente mostra um código de 8 dígitos.
+2. O assistente mostra um código de 8 letras e números, por exemplo `ABCD-EFGH`.
 3. No celular, abra o WhatsApp e vá em **Configurações** (no Android, os três pontinhos) → **Aparelhos conectados** → **Conectar aparelho** → **Conectar com número de telefone**.
 4. Digite o código. Faça isso logo: você tem cerca de 2 a 3 minutos. Se passar disso, peça um código novo.
 5. Peça ao assistente: "meu WhatsApp está conectado?". Na primeira vez ele traz o histórico de conversas, o que pode levar alguns minutos (até cerca de 10).
@@ -256,7 +256,7 @@ Você só faz isso uma vez. Há dois jeitos: com um código de 8 dígitos ou com
 - **Pedindo ao assistente:** escreva "conecta meu WhatsApp pelo QR". Uma página abre no seu navegador com o QR. Essa página roda só no seu computador (o endereço começa com `http://127.0.0.1`). O QR também é salvo como imagem, no arquivo `qr.png` da [pasta de dados](#privacidade), e alguns aplicativos mostram a imagem na própria conversa.
 - **Pelo terminal:** rode `npx -y github:fabioff30/mcp-whatsapp-local parear`. A mesma página abre no navegador.
 
-Depois, no celular: **Configurações** (ou os três pontinhos) → **Aparelhos conectados** → **Conectar aparelho**, e aponte a câmera para o QR. Quando der certo, a página mostra "Conectado!".
+Depois, no celular: **Configurações** (ou os três pontinhos) → **Aparelhos conectados** → **Conectar aparelho**, e aponte a câmera para o QR. Quando der certo, a página mostra "Conectado!". Se o QR expirar antes, a página avisa; aí é só pedir de novo.
 
 <!-- PRINT: página do QR no navegador -->
 
@@ -301,14 +301,14 @@ São as ações que o assistente pode fazer. Você não precisa chamá-las pelo 
 - Windows: `%APPDATA%\mcp-whatsapp-local`
 - Linux: `~/.local/share/mcp-whatsapp-local` (ou `$XDG_DATA_HOME/mcp-whatsapp-local`, se essa variável existir)
 
-Dá para trocar a pasta com a variável `MCP_WHATSAPP_PASTA` ou, no Claude Desktop, nas configurações da extensão. Dentro dela ficam:
+Dá para trocar a pasta com a variável `MCP_WHATSAPP_PASTA` ou, no Claude Desktop, nas configurações da extensão. Use o caminho completo da pasta (um `~` no começo vale como a sua pasta pessoal). O ideal é uma pasta só para isso: se a pasta escolhida já existir, o programa não muda quem pode abri-la, só protege os arquivos que ele cria. Dentro dela ficam:
 
 - `dados.db`: o banco com as conversas, os contatos, as transcrições **e a sessão do WhatsApp**;
 - `modelos/`: o modelo de transcrição de áudio;
 - `qr.png`: a imagem do último QR, quando você conecta pelo QR;
 - `trava`: um arquivo pequeno que evita dois aplicativos usarem o WhatsApp ao mesmo tempo.
 
-Quem tiver uma cópia do `dados.db` pode ler suas conversas e usar a sua conexão. Não mande essa pasta para ninguém e cuidado com backups automáticos para a nuvem. No macOS e no Linux, só o seu usuário consegue abrir a pasta.
+Quem tiver uma cópia do `dados.db` pode ler suas conversas e usar a sua conexão. Não mande essa pasta para ninguém e cuidado com backups automáticos para a nuvem. No macOS e no Linux, só o seu usuário consegue abrir a pasta padrão e os arquivos dela.
 
 **O que sai do computador:**
 
@@ -328,8 +328,10 @@ Quem tiver uma cópia do `dados.db` pode ler suas conversas e usar a sua conexã
    Quando ele perguntar se apaga o histórico e as transcrições, digite `s`. Isso desconecta o computador do seu WhatsApp e apaga o banco, o QR e o modelo de transcrição.
 
    Outra forma: peça ao assistente "desconecta meu WhatsApp e apaga os dados".
+
+   Feche antes os outros aplicativos que usam o WhatsApp (Claude, Cursor...). Se um deles estiver usando o WhatsApp naquele momento, nada é desconectado nem apagado: a resposta pede para fechar o outro aplicativo (ou esperar uns 3 minutos) e tentar de novo.
 2. Para tirar também a configuração dos aplicativos e a pasta, rode `npx -y github:fabioff30/mcp-whatsapp-local desinstalar`. No Claude Desktop com a extensão, remova a extensão na tela de Extensões.
-3. No celular, abra **Aparelhos conectados**. Se este computador ainda aparecer lá, toque nele e escolha **Desconectar**.
+3. No celular, abra **Aparelhos conectados**. Se este computador ainda aparecer lá, toque nele e escolha **Desconectar**. Isso acontece quando o computador estava sem internet na hora de sair; a resposta avisa quando não conseguiu avisar o celular.
 
 Se você usa uma pasta própria (`MCP_WHATSAPP_PASTA`), rode os comandos com a mesma variável, ou apague essa pasta à mão.
 
@@ -338,10 +340,10 @@ Se você usa uma pasta própria (`MCP_WHATSAPP_PASTA`), rode os comandos com a m
 - **30 dias sem usar desconecta.** O WhatsApp desliga aparelhos conectados que ficam 30 dias sem uso. Aí é preciso conectar de novo.
 - **O celular precisa abrir o WhatsApp pelo menos a cada 14 dias.** Senão o WhatsApp desliga os aparelhos conectados.
 - **Mensagens de períodos sem uso podem faltar.** O programa só recebe mensagens quando o assistente usa o WhatsApp. O WhatsApp guarda o que não foi entregue por um tempo limitado, então quem passa muito tempo sem usar pode ficar com buracos no histórico. Na primeira conexão, é o WhatsApp que decide quanto histórico antigo manda.
-- **Só um aplicativo usa o WhatsApp por vez.** Se o Claude e o Cursor estiverem abertos, só um deles se conecta ao WhatsApp naquele momento. O outro continua lendo o que já está guardado, mas para enviar ou atualizar ele responde que o WhatsApp está "em uso por outro aplicativo". É só tentar de novo um pouco depois: a conexão se fecha sozinha depois de uns 3 minutos sem uso, e aí o outro aplicativo consegue usar.
+- **Só um aplicativo usa o WhatsApp por vez.** Se o Claude e o Cursor estiverem abertos, só um deles se conecta ao WhatsApp naquele momento. O outro continua lendo, e os dois usam o mesmo banco: enquanto a conexão do primeiro estiver aberta, o outro lê as mensagens em dia. Para enviar, marcar como lida, transcrever um áudio novo ou desconectar, ele responde que o WhatsApp está "em uso por outro aplicativo" e não faz nada. É só tentar de novo um pouco depois: a conexão se fecha sozinha depois de uns 3 minutos sem uso, e aí o outro aplicativo consegue usar.
 - **A transcrição roda em WebAssembly em todos os computadores.** WebAssembly é um jeito de rodar o programa que funciona igual em qualquer sistema, sem peças específicas de cada máquina. A instalação fica mais simples, mas a transcrição é mais lenta, e em máquinas fracas ou antigas ela é bem lenta. Num Mac com processador Apple (M1 ou mais novo), um áudio de 18 segundos levou cerca de 3 segundos com o modelo `base` e cerca de 10 segundos com o `small`.
   - O modelo `base` é o padrão. O download dele leva cerca de 1 minuto. O `small` entende melhor o português, mas é maior (cerca de 250 MB), demora mais para baixar e para transcrever.
-  - Cada pedido tem cerca de 50 segundos. Os áudios que não couberem nesse tempo voltam com um aviso, e é só pedir de novo esses.
+  - Cada pedido tem cerca de 50 segundos. Os áudios que não couberem nesse tempo voltam com um aviso, e é só pedir de novo esses. Um áudio que começou a ser transcrito continua no fundo; pedindo de novo, ele vem pronto (ou termina antes).
   - Áudios com mais de 10 minutos não são transcritos.
 - **Áudios muito antigos** podem não estar mais disponíveis no WhatsApp para baixar.
 - **Só texto.** Não envia fotos, áudios nem documentos, e não abre outras mídias além de áudio.
@@ -360,13 +362,25 @@ O aparelho foi removido no celular, ou ficou muito tempo sem uso. O histórico g
 **"O WhatsApp está em uso por outro aplicativo; tente de novo em instantes."**
 Outro aplicativo (Claude, Cursor, o terminal...) está conectado ao WhatsApp agora. Espere uns minutos ou feche o outro aplicativo. Veja "Só um aplicativo usa o WhatsApp por vez" em [Limites](#limites).
 
+**"Outro aplicativo (Claude, Cursor...) está usando o WhatsApp agora. Feche-o ou espere uns 3 minutos e peça de novo para desconectar."** (no terminal: "... então não desconectei nem apaguei nada")
+Para desconectar, nenhum outro aplicativo pode estar usando o WhatsApp naquele momento; senão a sessão dele ficaria quebrada. Nada foi apagado. Feche os outros aplicativos (ou espere uns 3 minutos) e tente de novo.
+
+**"A sessão deste computador foi encerrada, mas não consegui apagar os dados guardados..."**
+Acontece no Windows quando outro aplicativo (Claude, Cursor...) está com o banco aberto. Feche os outros aplicativos e peça de novo para desconectar apagando os dados (ou rode o `sair` de novo).
+
+**"Não consegui avisar o celular (sem internet?)..."**
+O computador saiu, mas o celular pode não ter ficado sabendo. No celular, abra **Aparelhos conectados**; se este computador ainda aparecer lá, toque nele e escolha **Desconectar**.
+
+**"Já há uma conexão em andamento..."**
+Você já pediu para conectar. Se ainda não confirmou no celular, termine por lá com o código ou o QR que recebeu. Se já confirmou, o histórico está chegando: pergunte "meu WhatsApp está conectado?".
+
 **"Mostrando dados até dd/mm/aaaa hh:mm; não consegui atualizar agora."**
 A resposta veio do que já estava guardado. Confira a internet. Se outro aplicativo estiver usando o WhatsApp, espere e peça de novo.
 
 **"O pareamento ainda está em andamento. Confirme no celular e tente de novo em instantes."**
 Termine o passo no celular e espere um pouco.
 
-**"O código expirou ou o pareamento foi cancelado no celular." ou "O QR expirou..."**
+**"O código expirou ou o pareamento foi cancelado no celular." ou "O QR expirou..." (também na página do QR)**
 Peça um código novo (ou rode o `parear` de novo) e digite o código em até 2 a 3 minutos.
 
 **"O WhatsApp recusou o pedido de código. Confira o número com DDI e DDD e tente de novo."** ou **"Informe o número com DDI e DDD, por exemplo 5584900000088."**
@@ -391,7 +405,7 @@ A mensagem pode ter saído ou não. Olhe a conversa no celular antes de pedir de
 Na primeira transcrição o modelo é baixado. Espere uns minutos e peça de novo.
 
 **"Não deu tempo de transcrever este áudio agora; peça de novo só este id."**
-Cada pedido tem cerca de 50 segundos. Peça de novo os áudios que faltaram.
+Cada pedido tem cerca de 50 segundos. Peça de novo os áudios que faltaram. A transcrição que já tinha começado continua no fundo, então o próximo pedido é mais rápido.
 
 **"A mídia não está mais disponível no WhatsApp (mensagem antiga)."**
 O WhatsApp não guarda mais esse áudio. Não há como transcrever.
@@ -454,7 +468,7 @@ Obrigado por testar! Use um **número de teste**, não o seu número principal (
 10. **Dois aplicativos:** com dois aplicativos abertos, use o WhatsApp nos dois e veja o que acontece.
 11. **Desconectar pelo celular:** no celular, em Aparelhos conectados, desconecte o computador. Peça algo ao assistente e veja a mensagem.
 12. **Parear de novo, pelo QR:** peça "conecta meu WhatsApp pelo QR" (ou rode o `parear`) e escaneie.
-13. **Sair:** rode o `sair` e confira se os dados foram apagados.
+13. **Sair:** rode o `sair` com um aplicativo usando o WhatsApp (deve pedir para fechá-lo e não apagar nada). Depois feche os aplicativos, rode de novo e confira se os dados foram apagados e se o computador sumiu de Aparelhos conectados.
 
 **Como contar o resultado:** abra uma issue em <https://github.com/fabioff30/mcp-whatsapp-local/issues> com:
 
@@ -484,7 +498,7 @@ bash scripts/varrer-privacidade.sh          # procura dados pessoais nos arquivo
 
 Variáveis de ambiente:
 
-- `MCP_WHATSAPP_PASTA`: pasta dos dados;
+- `MCP_WHATSAPP_PASTA`: pasta dos dados (caminho completo; `~` no começo é a pasta pessoal);
 - `MCP_WHATSAPP_MODELO`: `base` (padrão) ou `small`;
 - `MCP_WHATSAPP_LOG`: nível do log no stderr (padrão `warn`).
 
