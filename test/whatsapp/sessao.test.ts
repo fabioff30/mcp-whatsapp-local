@@ -15,22 +15,29 @@ describe('sessão do Baileys no SQLite', () => {
 
   it('creds sobrevivem a reabrir o banco', () => {
     const pasta = mkdtempSync(join(tmpdir(), 'sessao-'));
+    let db1: ReturnType<typeof abrirBanco> | undefined;
+    let db2: ReturnType<typeof abrirBanco> | undefined;
     try {
       const caminho = join(pasta, 'dados.db');
-      const db1 = abrirBanco(caminho);
+      db1 = abrirBanco(caminho);
       const s1 = usarSessaoSqlite(db1);
       s1.state.creds.me = { id: '5584900000001:1@s.whatsapp.net', name: 'Teste' };
       s1.state.creds.account = { details: Buffer.from('conta') };
       s1.salvarCreds();
       const chave = Buffer.from(s1.state.creds.noiseKey.private);
       db1.close();
+      db1 = undefined;
 
-      const s2 = usarSessaoSqlite(abrirBanco(caminho));
+      db2 = abrirBanco(caminho);
+      const s2 = usarSessaoSqlite(db2);
       expect(Buffer.isBuffer(s2.state.creds.noiseKey.private)).toBe(true);
       expect(Buffer.from(s2.state.creds.noiseKey.private).equals(chave)).toBe(true);
       expect(s2.state.creds.me?.id).toBe('5584900000001:1@s.whatsapp.net');
       expect(s2.pareado()).toBe(true);
     } finally {
+      // Fecha tudo antes de apagar a pasta: no Windows, arquivo aberto não pode ser removido.
+      db1?.close();
+      db2?.close();
       rmSync(pasta, { recursive: true, force: true });
     }
   });

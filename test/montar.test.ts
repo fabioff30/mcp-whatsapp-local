@@ -79,7 +79,8 @@ describe('montarDeps', () => {
     },
   );
 
-  it('outro app apagou os dados: este percebe e passa a usar um banco novo', async () => {
+  // No Windows não dá para apagar um arquivo aberto por outro processo, então o cenário abaixo não acontece lá.
+  it.skipIf(process.platform === 'win32')('outro app apagou os dados: este percebe e passa a usar um banco novo', async () => {
     const a = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
     const b = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
     fechar = async () => { await a.fechar(); await b.fechar(); };
@@ -93,6 +94,15 @@ describe('montarDeps', () => {
     expect(b.deps.armazem === armazemAntes).toBe(false);
     expect(b.deps.armazem.lerEstado('marca')).toBeNull();
     expect(b.deps.armazem.lerEstado('outro')).toBe('x'); // mesmo arquivo que A
+  });
+
+  it.skipIf(process.platform !== 'win32')('no Windows, apagar os dados com outro app com o banco aberto dá o erro de "não consegui apagar"', async () => {
+    const a = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
+    const b = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
+    fechar = async () => { await a.fechar(); await b.fechar(); };
+    b.deps.armazem.gravarEstado('marca', 'antiga'); // B mantém o arquivo aberto
+
+    await expect(a.deps.conexao.desconectar(true)).rejects.toThrow(/não consegui apagar os dados guardados/);
   });
 
   it('fechar é idempotente e solta o banco', async () => {
