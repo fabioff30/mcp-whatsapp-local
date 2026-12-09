@@ -2,9 +2,11 @@
 # Varredura de privacidade antes de publicar: procura dados pessoais nos arquivos do repositório,
 # em todos os commits (conteúdo dos arquivos e mensagens) e nos autores dos commits.
 # Uso: bash scripts/varrer-privacidade.sh [--so-conteudo]
-#   --so-conteudo (ou VARREDURA_SO_CONTEUDO=1): não confere autores e committers, só arquivos,
-#   conteúdo dos commits e mensagens. É o que o CI usa, para que PRs de outras pessoas (com o
-#   próprio nome e e-mail nos commits) não falhem. Sem a opção, confere tudo (padrão local).
+#   --so-conteudo (ou VARREDURA_SO_CONTEUDO=1): deixa de fora só o que identifica quem fez o
+#   commit: o nome e o e-mail de autor e committer e, nas mensagens, as linhas de assinatura no
+#   formato "Algo-by: ..." (Signed-off-by, Co-authored-by...). Arquivos, conteúdo de todos os
+#   commits e o resto das mensagens continuam conferidos. É o que o CI usa, para que PRs de
+#   outras pessoas não falhem. Sem a opção, confere tudo (padrão local).
 # Sai com 0 se não achar nada, 1 se achar (e lista onde) e 2 se não conseguir conferir.
 # Na dúvida, falha: um erro de qualquer comando conta como "não deu para conferir" (saída 2).
 #
@@ -97,13 +99,29 @@ if [ -n "$commits" ]; then
     falhar "o awk falhou"
   relatar "Histórico (commit:arquivo:trecho)" "$saida"
 
-  # 3. Mensagens dos commits.
-  saida=$(git log --all -P --grep="$padrao" --format='%h %s') || falhar "o git log --grep falhou"
+  # 3. Mensagens dos commits. Com --so-conteudo, sem as linhas "Algo-by: nome <e-mail>".
+  if [ "$so_conteudo" -eq 1 ]; then
+    # Um registro por commit (separados por \x1e): hash, \0 e a mensagem inteira.
+    saida=$(
+      git log --all --format='%h%x00%B%x1e' |
+        PADRAO="$padrao" perl -0036 -ne '
+          chomp;
+          s/^\n+//;
+          my ($hash, $mensagem) = split /\x00/, $_, 2;
+          next unless defined $mensagem;
+          my @linhas = split /\n/, $mensagem;
+          my $assunto = $linhas[0] // "";
+          print "$hash $assunto\n" if grep { !/^[A-Za-z-]+-by: / && /$ENV{PADRAO}/ } @linhas;
+        '
+    ) || falhar "a conferência das mensagens de commit falhou"
+  else
+    saida=$(git log --all -P --grep="$padrao" --format='%h %s') || falhar "o git log --grep falhou"
+  fi
   relatar "Mensagens de commit" "$saida"
 
   # 4. Autores e committers, tirando antes o endereço permitido (pulado com --so-conteudo).
   if [ "$so_conteudo" -eq 1 ]; then
-    echo "Autores e committers não conferidos (--so-conteudo)."
+    echo "Não conferidos (--so-conteudo): autores, committers e linhas \"Algo-by:\" das mensagens."
   else
     saida=$(
       git log --all --format='%h %an <%ae> | %cn <%ce>' |

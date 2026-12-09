@@ -21,7 +21,7 @@ bash scripts/varrer-privacidade.sh
 
 Antes de abrir um PR, rode `npm test`, `npm run typecheck` e `bash scripts/varrer-privacidade.sh --so-conteudo`. Os três precisam passar.
 
-A varredura de privacidade procura dados pessoais nos arquivos, no conteúdo de todos os commits e nas mensagens de commit. Sem opções, ela também confere o nome e o e-mail de quem fez cada commit, e só aceita o endereço do dono do repositório: isso é para quem publica. Com `--so-conteudo` (ou `VARREDURA_SO_CONTEUDO=1`) essa parte fica de fora, e o seu nome nos commits não conta como achado. O CI roda assim.
+A varredura de privacidade procura dados pessoais nos arquivos, no conteúdo de todos os commits e nas mensagens de commit. Sem opções, ela também confere o nome e o e-mail de quem fez cada commit, e só aceita o endereço do dono do repositório: isso é para quem publica. Com `--so-conteudo` (ou `VARREDURA_SO_CONTEUDO=1`) ficam de fora exatamente duas coisas: o nome e o e-mail de autor e committer, e as linhas de assinatura das mensagens no formato `Algo-by: ...` (como `Signed-off-by:` e `Co-authored-by:`). Os arquivos, o conteúdo de todos os commits e o resto das mensagens (assunto e corpo) continuam conferidos. O CI roda assim.
 
 ## Padrão de português nas ferramentas
 

@@ -494,10 +494,10 @@ node dist/cli.js --ajuda      # roda a linha de comando a partir do código
 node scripts/empacotar-mcpb.mjs    # gera o mcp-whatsapp-local-<versão>.mcpb do Claude Desktop
 node scripts/spike-whisper.mjs wasm base    # mede o Whisper (wasm|cpu, small|base, arquivo .ogg opcional)
 bash scripts/varrer-privacidade.sh          # procura dados pessoais nos arquivos e no histórico do git
-bash scripts/varrer-privacidade.sh --so-conteudo   # o mesmo, sem conferir autores dos commits (é o que o CI usa)
+bash scripts/varrer-privacidade.sh --so-conteudo   # o mesmo, sem autores nem linhas "Algo-by:" (é o que o CI usa)
 ```
 
-A varredura completa também confere o nome e o e-mail de quem fez cada commit e só aceita o endereço do dono do repositório. Num PR de outra pessoa isso falharia, então o CI usa `--so-conteudo` (ou `VARREDURA_SO_CONTEUDO=1`): arquivos, conteúdo dos commits e mensagens continuam conferidos.
+A varredura completa também confere o nome e o e-mail de quem fez cada commit e só aceita o endereço do dono do repositório. Num PR de outra pessoa isso falharia, então o CI usa `--so-conteudo` (ou `VARREDURA_SO_CONTEUDO=1`), que deixa de fora só o nome e o e-mail de autor e committer e as linhas de assinatura das mensagens no formato `Algo-by: ...` (`Signed-off-by:`, `Co-authored-by:`...). Arquivos, conteúdo de todos os commits e o resto das mensagens continuam conferidos.
 
 Variáveis de ambiente:
 
