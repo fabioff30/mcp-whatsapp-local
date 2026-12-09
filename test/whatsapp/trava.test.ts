@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, statSync, utimesSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -90,11 +90,41 @@ describe('Trava', () => {
     expect(a.dona()).toBe(true);
   });
 
-  it('arquivo corrompido conta como velho', () => {
+  it('arquivo corrompido e antigo conta como velho', () => {
     writeFileSync(caminho, 'isso não é json');
+    const antigo = new Date(Date.now() - 60_000);
+    utimesSync(caminho, antigo, antigo);
     const a = new Trava(caminho, { pid: 1, vivo: vivos });
     expect(a.tentar()).toBe(true);
     expect(a.dona()).toBe(true);
+  });
+
+  it('arquivo vazio ou parcial recém-criado não é tomado', () => {
+    writeFileSync(caminho, '');
+    const b = new Trava(caminho, { pid: 2, vivo: () => false });
+    expect(b.tentar()).toBe(false);
+    expect(readFileSync(caminho, 'utf8')).toBe('');
+  });
+
+  it('a criação não deixa temporários para trás', () => {
+    new Trava(caminho, { pid: 1, vivo: vivos }).tentar();
+    expect(readdirSync(pasta)).toEqual(['trava']);
+  });
+
+  it('guarda de tomada abandonada é removida', () => {
+    writeFileSync(caminho, JSON.stringify({ pid: 99, batida: 0 }));
+    writeFileSync(`${caminho}.tomada`, '');
+    const antigo = new Date(Date.now() - 60_000);
+    utimesSync(`${caminho}.tomada`, antigo, antigo);
+    const b = new Trava(caminho, { pid: 2, vivo: () => false });
+    expect(b.tentar()).toBe(false); // limpa a guarda
+    expect(b.tentar()).toBe(true);
+  });
+
+  it('o vivo padrão considera o próprio processo vivo', () => {
+    const a = new Trava(caminho, { pid: process.pid });
+    expect(a.tentar()).toBe(true);
+    expect(new Trava(caminho, { pid: process.pid + 1 }).tentar()).toBe(false);
   });
 
   it('dois processos vendo a mesma trava velha: só um toma', () => {

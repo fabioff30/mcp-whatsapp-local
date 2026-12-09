@@ -1,9 +1,15 @@
-import { chmodSync, existsSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, linkSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { VIDA_TRAVA_MS } from '../config.js';
 
 const INTERVALO_MS = 250;
 /** Depois disso a guarda de tomada é considerada abandonada (processo morreu no meio). */
 const VIDA_GUARDA_MS = 5_000;
+/**
+ * Arquivo ilegível só conta como velho depois disso. Cobre o caso raro em que a
+ * criação direta (fallback sem link) deixa o arquivo vazio por um instante.
+ * Usa o relógio real, pois o mtime vem do sistema de arquivos.
+ */
+const CARENCIA_ILEGIVEL_MS = 2_000;
 
 export interface OpcoesTrava {
   vidaMs?: number;
@@ -57,9 +63,7 @@ export class Trava {
   /** Cria a trava; se já existe e está velha, toma. */
   tentar(): boolean {
     if (this.criar()) return true;
-    const atual = this.ler();
-    if (atual && atual.pid === this.pid && !this.velha(atual)) return true;
-    if (atual && !this.velha(atual)) return false;
+    if (this.seguraViva()) return this.dona();
     return this.tomar();
   }
 
@@ -108,7 +112,18 @@ export class Trava {
     return this.agora() - c.batida > this.vidaMs || !this.vivo(c.pid);
   }
 
-  /** Arquivo ausente ou ilegível volta null; o chamador trata ilegível como velho. */
+  /** Há uma trava que não pode ser tomada: dono vivo e recente, ou arquivo ilegível ainda fresco. */
+  private seguraViva(): boolean {
+    const atual = this.ler();
+    if (atual) return !this.velha(atual);
+    try {
+      return Date.now() - statSync(this.caminho).mtimeMs <= CARENCIA_ILEGIVEL_MS;
+    } catch {
+      return false; // sumiu
+    }
+  }
+
+  /** Arquivo ausente ou ilegível volta null. */
   private ler(): Conteudo | null {
     try {
       const j = JSON.parse(readFileSync(this.caminho, 'utf8')) as Partial<Conteudo>;
@@ -125,7 +140,36 @@ export class Trava {
     if (process.platform !== 'win32') chmodSync(destino, 0o600);
   }
 
+  /**
+   * Criação exclusiva e atômica: o conteúdo completo é escrito num temporário e
+   * só então ligado ao caminho final com link (falha com EEXIST se já existe).
+   * Assim ninguém nunca lê a trava vazia ou pela metade. Em sistemas de arquivos
+   * sem suporte a link, cai para a escrita direta com 'wx'; a carência para
+   * arquivo ilegível (CARENCIA_ILEGIVEL_MS) cobre a janela desse caso.
+   */
   private criar(): boolean {
+    const temp = `${this.caminho}.${this.pid}.novo`;
+    try {
+      this.escrever(temp, 'w');
+    } catch (e) {
+      return this.criarDireto(e);
+    }
+    try {
+      linkSync(temp, this.caminho);
+      return true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      return this.criarDireto(e);
+    } finally {
+      try {
+        unlinkSync(temp);
+      } catch {
+        /* nada a limpar */
+      }
+    }
+  }
+
+  private criarDireto(_causa: unknown): boolean {
     try {
       this.escrever(this.caminho, 'wx');
       return true;
@@ -152,8 +196,7 @@ export class Trava {
       return false;
     }
     try {
-      const atual = this.ler();
-      if (atual && !this.velha(atual)) return atual.pid === this.pid;
+      if (this.seguraViva()) return this.dona();
       try {
         unlinkSync(this.caminho);
       } catch {
@@ -172,7 +215,7 @@ export class Trava {
   /** Se um processo morreu segurando a guarda, ela não pode travar todo mundo para sempre. */
   private limparGuardaAbandonada(): void {
     try {
-      if (existsSync(this.guarda) && this.agora() - statSync(this.guarda).mtimeMs > VIDA_GUARDA_MS) {
+      if (Date.now() - statSync(this.guarda).mtimeMs > VIDA_GUARDA_MS) {
         unlinkSync(this.guarda);
       }
     } catch {
