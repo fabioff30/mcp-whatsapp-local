@@ -2,6 +2,8 @@
 
 Use o seu WhatsApp pessoal no Claude, no Cursor, no Codex e no Antigravity: ler conversas, achar o que ficou sem resposta, transcrever áudios e responder, tudo rodando no seu computador.
 
+**Experimental:** ainda não foi testado com um WhatsApp de verdade. Leia o [aviso de risco](#aviso-de-risco) antes de usar.
+
 ## Experimental
 
 Este projeto é novo. O que já foi testado é só a parte automática: cerca de 300 testes que rodam no computador de quem desenvolve, sem WhatsApp de verdade. Eles cobrem:
@@ -24,6 +26,7 @@ Este projeto é novo. O que já foi testado é só a parte automática: cerca de
 - Macs com processador Intel, inclusive a instalação pelo `npx` (o npm baixa partes nativas que o programa não usa, e não se sabe se a instalação passa nesses Macs).
 - Se o Antigravity, o Cursor e o Codex de fato carregam a configuração escrita pelo instalador.
 - Quanto demora a primeira execução pelo `npx` (ele baixa e prepara o projeto) e a abertura do servidor nos aplicativos depois disso.
+- Se o `npx` refaz a consulta ao GitHub a cada abertura do aplicativo (o que deixaria a abertura mais lenta e dependente da internet).
 - O nome com que este computador aparece na lista de aparelhos conectados do celular.
 
 Por isso a lista de [Problemas](#problemas) e o [roteiro de teste](#roteiro-de-teste-para-voluntários) estão aqui. Sua ajuda testando vale muito.
@@ -58,7 +61,7 @@ Usando, você assume esse risco.
 - Um computador com Windows, macOS ou Linux.
 - Um destes caminhos:
   - **Claude Desktop** (Windows ou macOS): não precisa instalar mais nada.
-  - **Os outros aplicativos** (Claude Code, Cursor, Codex, Antigravity, ou o Claude Desktop sem a extensão): precisa do **Node.js 22.13 ou mais novo**. Veja [como instalar o Node](#como-instalar-o-node).
+  - **Os outros aplicativos** (Claude Code, Cursor, Codex, Antigravity, ou o Claude Desktop sem a extensão): precisa do **Node.js 22.13 ou mais novo** e do **Git**. Veja [como instalar o Node](#como-instalar-o-node) e [como instalar o Git](#como-instalar-o-git).
 - O celular com o WhatsApp, à mão, para conectar.
 - Internet. Na primeira transcrição de áudio, o programa baixa um modelo de cerca de 80 MB.
 
@@ -91,6 +94,16 @@ Vale para Claude Code, Cursor, Codex e Antigravity. Vale também para o Claude D
 2. Baixe a versão **LTS** para o seu sistema e instale como qualquer programa (avançar, avançar, concluir).
 3. Feche e abra de novo o terminal (veja abaixo).
 4. Para conferir, digite `node --version` e aperte Enter. Deve aparecer `v22.13.0` ou um número maior.
+
+### Como instalar o Git
+
+O `npx` usa o Git para baixar o programa do GitHub. Sem ele, o comando falha.
+
+- **Windows:** entre em <https://git-scm.com/downloads/win>, baixe o instalador e instale deixando as opções como vêm (avançar, avançar, concluir). Depois feche e abra de novo o terminal.
+- **macOS:** no terminal, digite `git --version` e aperte Enter. Se aparecer uma janela pedindo para instalar as "Ferramentas de Linha de Comando" (Command Line Developer Tools), aceite e espere terminar. Se aparecer um número de versão, o Git já está instalado.
+- **Linux:** instale pelo gerenciador de pacotes do seu sistema. No Ubuntu e no Debian: `sudo apt install git`.
+
+Para conferir, digite `git --version` e aperte Enter. Deve aparecer um número de versão.
 
 ### Como abrir o terminal
 
@@ -398,6 +411,9 @@ Pergunte "meu WhatsApp está conectado?" ou rode `npx -y github:fabioff30/mcp-wh
 **"Este programa precisa do Node.js 22.13 ou mais novo, e o seu é o ..."**
 Instale a versão LTS do Node (veja [Como instalar o Node](#como-instalar-o-node)), feche e abra o terminal e rode o comando de novo.
 
+**"spawn git ENOENT", "'git' não é reconhecido como um comando" ou "xcrun: error: invalid active developer path".**
+Falta o Git. Instale (veja [como instalar o Git](#como-instalar-o-git)), feche e abra o terminal (ou o aplicativo) e tente de novo. No Mac, se aparecer a janela das Ferramentas de Linha de Comando, aceite e espere terminar.
+
 **No Windows, o PowerShell diz que "a execução de scripts foi desabilitada neste sistema".**
 Use o Prompt de Comando em vez do PowerShell.
 
@@ -452,7 +468,7 @@ Obrigado por testar! Use um **número de teste**, não o seu número principal (
 
 ## Desenvolvimento
 
-Precisa do Node 22.13 ou mais novo.
+Precisa do Node 22.13 ou mais novo e do Git.
 
 ```
 npm install
