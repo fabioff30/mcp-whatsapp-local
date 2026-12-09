@@ -157,6 +157,9 @@ export function criarConexao(o: OpcoesConexao): Conexao {
  * - `em_uso_por_outro_app`: depois de uma tentativa frustrada de pegar a trava, o estado fica
  *   assim até uma tentativa dar certo ou por OCIOSIDADE_MS (o tempo que o outro processo leva
  *   para soltar a trava se ninguém mais usar).
+ * - Quem tem o socket aberto e em dia marca `ultima_sincronizacao` a cada renovação da trava. Os
+ *   outros processos leem o mesmo banco: com essa marca fresca, respondem como atualizados; com
+ *   ela velha e a trava viva com outro, respondem do banco na hora, sem esperar a trava.
  * - Pareamento e sincronização inicial suspendem a ociosidade até 100% ou TETO_SYNC_INICIAL_MS,
  *   contado do início do pareamento.
  * - Vários processos (um por cliente MCP) dividem o banco. Sem socket próprio, as credenciais são
@@ -239,6 +242,10 @@ class ConexaoBaileys implements Conexao {
     return v == null || !Number.isFinite(Number(v)) ? null : Number(v);
   }
 
+  private marcarSincronizacao(): void {
+    this.armazem.gravarEstado('ultima_sincronizacao', String(this.agora()));
+  }
+
   /** `ultima_sincronizacao` em segundos (está gravada em ms). */
   private dadosAte(): number | null {
     const ms = this.ultimaMs();
@@ -261,6 +268,12 @@ class ConexaoBaileys implements Conexao {
     if (ultima != null && this.agora() - ultima < FRESCOR_MS) {
       this.tocar();
       return { atualizado: true, dadosAte: this.dadosAte() };
+    }
+    if (!this.sock && this.trava.emUsoPorOutro()) {
+      // Outro app está com a conexão: enquanto ela está aberta, ele mantém o banco (que é o mesmo)
+      // em dia e marca a sincronização. Esperar a trava só atrasaria a resposta.
+      this.semTravaEm = this.agora();
+      return { atualizado: false, dadosAte: this.dadosAte() };
     }
     this.emAndamento++;
     this.tocar();
@@ -360,6 +373,12 @@ class ConexaoBaileys implements Conexao {
         if (!(await this.obterTrava())) return 'sem_trava' as const;
         // outro caminho (desconectar) pode ter criado o socket enquanto esperávamos a trava
         if (!this.sock) {
+          // outro app pode ter desconectado enquanto esperávamos: sem sessão, nada de socket
+          if (!this.sessao.pareado()) {
+            this.pararTudo();
+            this.exigirPareado(); // lança nao_conectado ou sessao_encerrada
+            throw new ErroWhatsapp('nao_conectado', MSG_NAO_CONECTADO);
+          }
           try {
             this.ligarSocket();
           } catch {
@@ -436,7 +455,11 @@ class ConexaoBaileys implements Conexao {
     }
   }
 
-  /** Pareamento que não terminou: fecha tudo e não deixa credenciais pela metade. */
+  /**
+   * Pareamento que não terminou: fecha tudo e não deixa credenciais pela metade. Se o celular já
+   * aceitou (pair-success gravou `account`), as credenciais valem: ficam, e a próxima operação
+   * conecta com elas.
+   */
   private abortarPareamento(): void {
     const estava = this.pareando != null;
     this.pareando = null;
@@ -444,7 +467,12 @@ class ConexaoBaileys implements Conexao {
     this.emSyncInicial = false;
     this.limparTeto();
     this.pararTudo();
-    if (estava) this.sessao.apagar();
+    if (!estava) return;
+    if (this.sessao.pareado()) {
+      this.sessao.salvarCreds();
+      this.armazem.gravarEstado('sessao_encerrada', '0');
+    }
+    else this.sessao.apagar();
   }
 
   private aoTeto(): void {
@@ -566,6 +594,7 @@ class ConexaoBaileys implements Conexao {
     }
     if (u.receivedPendingNotifications === true) {
       this.pendentesOk = true;
+      this.marcarSincronizacao();
       this.sinalPendentes.disparar(true);
       this.tocar();
     }
@@ -642,6 +671,9 @@ class ConexaoBaileys implements Conexao {
         return;
       }
       this.trava.renovar();
+      // Conexão aberta e em dia: o banco está atualizado mesmo sem mensagem nova (outros apps
+      // que leem o mesmo banco olham esta marca).
+      if (this.sock && this.pendentesOk) this.marcarSincronizacao();
     }, VIDA_TRAVA_MS / 3);
     this.timerRenovar.unref?.();
     return true;
@@ -701,6 +733,8 @@ class ConexaoBaileys implements Conexao {
         encerrarSock(sock);
       } else if (this.trava.emUsoPorOutro()) {
         throw new ErroWhatsapp('em_uso', MSG_EM_USO_AO_SAIR);
+      } else if (!this.sock && !this.sessao.pareado()) {
+        saiuDoCelular = true; // outro app desconectou enquanto esperávamos; não sobrou nada aqui
       }
     }
     this.pararTudo();
@@ -737,11 +771,15 @@ class ConexaoBaileys implements Conexao {
     throw falha;
   }
 
-  /** Socket aberto para o logout: o atual, ou um novo se a trava estiver livre. */
+  /**
+   * Socket aberto para o logout: o atual, ou um novo se a trava estiver livre. Null se não deu
+   * (trava com outro app, sem conexão, ou a sessão sumiu enquanto esperávamos a trava).
+   */
   private async socketParaSair(): Promise<SocketMinimo | null> {
     if (!this.sock) {
       if (!(await this.obterTrava())) return null;
       if (!this.sock) {
+        if (!this.sessao.pareado()) return null; // outro app já desconectou
         try {
           this.ligarSocket();
         } catch {

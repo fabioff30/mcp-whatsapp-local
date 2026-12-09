@@ -194,6 +194,60 @@ describe('garantirAtualizado', () => {
   });
 });
 
+describe('outro app com a conexão aberta', () => {
+  const vivo = () => true;
+
+  /** A e B no mesmo banco; B abre a conexão e fica com a trava. */
+  async function doisApps() {
+    db = abrirBanco(path.join(pasta, 'dados.db'));
+    armazem = new Armazem(db);
+    const s = usarSessaoSqlite(db);
+    s.state.creds.me = { id: '5584900000001:1@s.whatsapp.net', name: 'Teste' };
+    s.state.creds.account = CONTA;
+    s.salvarCreds();
+    armazem.gravarEstado('ultima_sincronizacao', String(ANTIGA_MS));
+    const dbB = abrirBanco(path.join(pasta, 'dados.db'));
+    const b = criarConexao({ armazem: new Armazem(dbB), db: dbB, pasta, criarSocket: fabrica, trava: { pid: 900002, vivo } });
+    const a = criarConexao({ armazem, db, pasta, criarSocket: fabrica, trava: { pid: 900001, vivo } });
+    conexao = a;
+    await abrirPronto(b);
+    return { a, b, fim: async () => { await b.fechar(); dbB.close(); } };
+  }
+
+  it('com a conexão do outro app em dia, a leitura responde na hora como atualizada', async () => {
+    const { a, fim } = await doisApps();
+    try {
+      // Mesmo sem mensagem nova, o outro app marca a sincronização enquanto a conexão dele está aberta.
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      let r: unknown = null;
+      void a.garantirAtualizado().then((x) => (r = x));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(r).toMatchObject({ atualizado: true });
+      expect((r as { dadosAte: number }).dadosAte).toBeGreaterThanOrEqual(Math.floor((Date.now() - 60_000) / 1000));
+      expect(sockets).toHaveLength(1);
+    } finally {
+      await fim();
+    }
+  });
+
+  it('com dados velhos e o outro app segurando a trava, não espera a trava: responde do banco', async () => {
+    const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
+    writeFileSync(caminhoTrava(), JSON.stringify({ pid: process.ppid, batida: Date.now() }));
+    let r: unknown = null;
+    void c.garantirAtualizado().then((x) => (r = x));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r).toEqual({ atualizado: false, dadosAte: Math.floor(ANTIGA_MS / 1000) });
+    expect(c.estado().estado).toBe('em_uso_por_outro_app');
+    expect(sockets).toHaveLength(0);
+  });
+
+  it('pendências recebidas marcam a sincronização', async () => {
+    const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
+    await abrirPronto(c);
+    expect(c.estado().ultimaSincronizacao).toBe(Math.floor(AGORA / 1000));
+  });
+});
+
 describe('fechamentos', () => {
   it('loggedOut vira sessao_encerrada e apaga a sessão mas não as mensagens', async () => {
     const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
@@ -312,6 +366,86 @@ describe('pareamento', () => {
     await expect(c.parearPorCodigo('5584900000001')).rejects.toMatchObject({ codigo: 'falha' });
     await expect(c.iniciarPareamentoQr()).rejects.toMatchObject({ codigo: 'falha' });
     expect(sockets).toHaveLength(0);
+  });
+});
+
+describe('pareamento interrompido', () => {
+  it('queda depois do pair-success não apaga as credenciais já válidas', async () => {
+    const c = montar();
+    armazem.gravarEstado('sessao_encerrada', '1'); // pareando de novo depois de o celular desconectar
+    const p = c.parearPorCodigo('5584900000001');
+    await vi.advanceTimersByTimeAsync(0);
+    sockets[0].emitir('connection.update', { qr: 'QR-1' });
+    await p;
+    configs[0].auth.creds.me = { id: '5584900000001:7@s.whatsapp.net', name: 'Teste' };
+    configs[0].auth.creds.account = CONTA;
+    sockets[0].emitir('creds.update', { me: configs[0].auth.creds.me });
+    sockets[0].emitir('connection.update', fechouCom(408)); // caiu antes do 515
+
+    expect(usarSessaoSqlite(db).pareado()).toBe(true);
+    expect(c.estado().estado).toBe('pronto');
+  });
+
+  it('reabertura do 515 que falha mantém as credenciais', async () => {
+    let n = 0;
+    db = abrirBanco(':memory:');
+    armazem = new Armazem(db);
+    const c = criarConexao({ armazem, db, pasta, criarSocket: (cfg) => { if (n++ > 0) throw new Error('quebrado'); return fabrica(cfg); } });
+    conexao = c;
+    const p = c.parearPorCodigo('5584900000001');
+    await vi.advanceTimersByTimeAsync(0);
+    sockets[0].emitir('connection.update', { qr: 'QR-1' });
+    await p;
+    configs[0].auth.creds.me = { id: '5584900000001:7@s.whatsapp.net', name: 'Teste' };
+    configs[0].auth.creds.account = CONTA;
+    sockets[0].emitir('creds.update', { me: configs[0].auth.creds.me });
+    sockets[0].emitir('connection.update', fechouCom(515));
+
+    expect(usarSessaoSqlite(db).pareado()).toBe(true);
+    expect(c.estado().estado).toBe('pronto');
+    expect(existsSync(caminhoTrava())).toBe(false);
+  });
+
+  it('pareamento que cai antes do pair-success apaga as credenciais pela metade', async () => {
+    const c = montar();
+    const p = c.parearPorCodigo('5584900000001');
+    await vi.advanceTimersByTimeAsync(0);
+    sockets[0].emitir('connection.update', { qr: 'QR-1' });
+    await p;
+    configs[0].auth.creds.me = { id: '5584900000001@s.whatsapp.net', name: '~' };
+    sockets[0].emitir('creds.update', { me: configs[0].auth.creds.me });
+    sockets[0].emitir('connection.update', fechouCom(408));
+    expect(usarSessaoSqlite(db).state.creds.me).toBeUndefined();
+    expect(c.estado().estado).toBe('nao_conectado');
+  });
+});
+
+describe('sessão apagada por outro app enquanto esperávamos a trava', () => {
+  it('envio não abre socket sem sessão: responde não conectado', async () => {
+    const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
+    writeFileSync(caminhoTrava(), JSON.stringify({ pid: process.ppid, batida: Date.now() }));
+    const envio = c.enviarTexto('5584900000002@s.whatsapp.net', 'oi').catch((e) => e);
+    await vi.advanceTimersByTimeAsync(0);
+    // o outro app desconecta (apaga a sessão) e solta a trava
+    usarSessaoSqlite(db).apagar();
+    rmSync(caminhoTrava());
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await envio).toMatchObject({ codigo: 'nao_conectado', message: NAO_CONECTADO });
+    expect(sockets).toHaveLength(0);
+    expect(existsSync(caminhoTrava())).toBe(false);
+  });
+
+  it('desconectar não abre socket sem sessão', async () => {
+    const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
+    writeFileSync(caminhoTrava(), JSON.stringify({ pid: process.ppid, batida: Date.now() }));
+    const saida = c.desconectar(false);
+    await vi.advanceTimersByTimeAsync(0);
+    usarSessaoSqlite(db).apagar();
+    rmSync(caminhoTrava());
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await saida).toEqual({ saiuDoCelular: true });
+    expect(sockets).toHaveLength(0);
+    expect(existsSync(caminhoTrava())).toBe(false);
   });
 });
 
