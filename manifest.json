@@ -1,0 +1,56 @@
+{
+  "manifest_version": "0.3",
+  "name": "mcp-whatsapp-local",
+  "display_name": "WhatsApp (local)",
+  "version": "0.1.0",
+  "description": "Use o seu WhatsApp pessoal no Claude: ler conversas, buscar mensagens, transcrever áudios e enviar respostas. Tudo roda no seu computador, sem nuvem.",
+  "long_description": "Conecta o Claude ao seu WhatsApp pessoal por meio de um aparelho vinculado (como o WhatsApp Web). As mensagens ficam num banco de dados local, na sua máquina, e os áudios são transcritos localmente. Nada é enviado a servidores de terceiros além do próprio WhatsApp. Na primeira vez, peça ao Claude para conectar o WhatsApp e leia o QR code ou use o código de pareamento.",
+  "author": { "name": "mcp-whatsapp-local contributors" },
+  "license": "MIT",
+  "icon": "icon.png",
+  "keywords": ["whatsapp", "mensagens", "local", "transcrição"],
+  "server": {
+    "type": "node",
+    "entry_point": "dist/cli.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/cli.js"],
+      "env": {
+        "MCP_WHATSAPP_MODELO": "${user_config.modelo}",
+        "MCP_WHATSAPP_PASTA": "${user_config.pasta}"
+      }
+    }
+  },
+  "user_config": {
+    "modelo": {
+      "type": "string",
+      "title": "Modelo de transcrição de áudio",
+      "description": "base (mais leve, padrão) ou small (melhor em português, mais lento)",
+      "default": "base",
+      "required": false
+    },
+    "pasta": {
+      "type": "directory",
+      "title": "Pasta dos dados",
+      "description": "Onde guardar o banco de mensagens e os modelos. Deixe em branco para usar a pasta padrão do seu sistema.",
+      "required": false
+    }
+  },
+  "tools": [
+    { "name": "status_whatsapp", "description": "Mostra se o WhatsApp está conectado e o estado da sincronização." },
+    { "name": "conectar_whatsapp", "description": "Conecta o WhatsApp por código de pareamento ou QR code." },
+    { "name": "desconectar_whatsapp", "description": "Desconecta este computador e, se pedido, apaga o histórico local." },
+    { "name": "listar_conversas", "description": "Lista as conversas mais recentes." },
+    { "name": "ler_conversa", "description": "Lê as mensagens de uma conversa." },
+    { "name": "buscar_contato", "description": "Procura um contato ou grupo pelo nome ou número." },
+    { "name": "buscar_mensagens", "description": "Busca mensagens por texto em todas as conversas." },
+    { "name": "pendencias", "description": "Mostra as conversas que ainda esperam uma resposta sua." },
+    { "name": "transcrever_audio", "description": "Transcreve mensagens de áudio no seu computador." },
+    { "name": "enviar_mensagem", "description": "Envia uma mensagem de texto." },
+    { "name": "marcar_como_lida", "description": "Marca uma conversa como lida." }
+  ],
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": { "node": ">=22.13.0" }
+  }
+}

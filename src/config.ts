@@ -15,13 +15,20 @@ export const ENVIOS_POR_HORA = 30;
 
 type Ambiente = Record<string, string | undefined>;
 
+/** Campo opcional não preenchido: vazio, ou o marcador `${user_config.x}` que alguns clientes deixam sem substituir. */
+function valorDefinido(v: string | undefined): string | undefined {
+  const limpo = v?.trim();
+  return limpo && !limpo.startsWith('${') ? limpo : undefined;
+}
+
 /** Pasta onde ficam dados.db, modelos/, trava e qr.png. */
 export function pastaDeDados(
   env: Ambiente = process.env,
   plataforma: string = process.platform,
   home: string = os.homedir(),
 ): string {
-  if (env.MCP_WHATSAPP_PASTA) return env.MCP_WHATSAPP_PASTA;
+  const pasta = valorDefinido(env.MCP_WHATSAPP_PASTA);
+  if (pasta) return pasta;
   if (plataforma === 'win32') {
     const base = env.APPDATA || path.win32.join(home, 'AppData', 'Roaming');
     return path.win32.join(base, NOME);
@@ -37,5 +44,5 @@ export function garantirPasta(p: string): void {
 }
 
 export function modeloWhisper(env: Ambiente = process.env): 'small' | 'base' {
-  return env.MCP_WHATSAPP_MODELO === 'small' ? 'small' : 'base';
+  return valorDefinido(env.MCP_WHATSAPP_MODELO) === 'small' ? 'small' : 'base';
 }

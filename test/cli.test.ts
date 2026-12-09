@@ -9,7 +9,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { mensagemNodeAntigo, versaoSuportada } from '../src/versao-node.js';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CLI = path.join(RAIZ, 'dist', 'cli.js');
+// CLI_DO_PACOTE=<pasta extraída do .mcpb> roda estes testes contra o pacote podado (teste de fumaça do empacotamento).
+const CLI = path.join(process.env.CLI_DO_PACOTE ?? RAIZ, 'dist', 'cli.js');
 
 let pasta: string;
 

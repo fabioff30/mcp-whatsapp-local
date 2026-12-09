@@ -3,7 +3,8 @@
 // ambientes (Macs Intel, certos Windows). Este arquivo não importa nada relativo de
 // propósito: o teste dele roda num processo filho do Node puro.
 import { createRequire } from 'node:module';
-import { dirname } from 'node:path';
+import Module from 'node:module';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 type Transformers = typeof import('@huggingface/transformers');
@@ -33,16 +34,21 @@ async function importar(): Promise<Transformers> {
   // pasta com os .wasm do onnxruntime-web: URL de arquivo terminada em "/" (o prefixo que ele espera)
   const pastaWasm = pathToFileURL(dirname(aqui.resolve('onnxruntime-web/ort-wasm-simd-threaded.wasm')) + '/').href;
 
-  let chaveNativo: string | undefined;
+  // Chave do cache do require sob a qual o transformers vai pedir o pacote nativo.
+  let chaveNativo: string;
+  let removido = false; // pacote nativo ausente (pacote .mcpb podado): usamos um caminho inventado
   try {
     chaveNativo = doTransformers.resolve('onnxruntime-node');
   } catch {
-    // sem o pacote nativo instalado não há o que trocar
+    chaveNativo = join(dirname(aqui.resolve('@huggingface/transformers')), '__sem-onnxruntime-node__', 'index.js');
+    removido = true;
   }
-  const jaEstava = chaveNativo !== undefined && doTransformers.cache[chaveNativo] !== undefined;
+  const jaEstava = doTransformers.cache[chaveNativo] !== undefined;
+  const moduloInterno = Module as unknown as { _resolveFilename: (pedido: string, ...resto: unknown[]) => string };
+  const resolverOriginal = moduloInterno._resolveFilename;
   const nomeOriginal = process.release.name;
   try {
-    if (chaveNativo && !jaEstava) {
+    if (!jaEstava) {
       doTransformers.cache[chaveNativo] = {
         id: chaveNativo,
         filename: chaveNativo,
@@ -52,6 +58,13 @@ async function importar(): Promise<Transformers> {
         paths: [],
       } as unknown as NodeJS.Module;
     }
+    if (removido) {
+      // sem o pacote no disco o require falharia ao resolver o nome, antes de consultar o cache
+      const chave = chaveNativo;
+      moduloInterno._resolveFilename = function (this: unknown, pedido, ...resto) {
+        return pedido === 'onnxruntime-node' ? chave : resolverOriginal.call(this, pedido, ...resto);
+      };
+    }
     Object.defineProperty(process.release, 'name', { value: 'forcar-wasm', configurable: true });
     const modulo = await import('@huggingface/transformers');
     modulo.env.backends.onnx.wasm!.wasmPaths = pastaWasm;
@@ -59,6 +72,7 @@ async function importar(): Promise<Transformers> {
     return modulo;
   } finally {
     Object.defineProperty(process.release, 'name', { value: nomeOriginal, configurable: true });
-    if (chaveNativo && !jaEstava) delete doTransformers.cache[chaveNativo];
+    moduloInterno._resolveFilename = resolverOriginal;
+    if (!jaEstava) delete doTransformers.cache[chaveNativo];
   }
 }

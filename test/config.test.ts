@@ -25,6 +25,11 @@ describe('pastaDeDados', () => {
       '/Users/a/Library/Application Support/mcp-whatsapp-local',
     );
   });
+  it('valor vazio ou "${user_config.pasta}" não substituído vale como ausente', () => {
+    const padrao = '/Users/a/Library/Application Support/mcp-whatsapp-local';
+    expect(pastaDeDados({ MCP_WHATSAPP_PASTA: '${user_config.pasta}' }, 'darwin', '/Users/a')).toBe(padrao);
+    expect(pastaDeDados({ MCP_WHATSAPP_PASTA: '   ' }, 'darwin', '/Users/a')).toBe(padrao);
+  });
 });
 
 describe('modeloWhisper', () => {
@@ -32,6 +37,8 @@ describe('modeloWhisper', () => {
     expect(modeloWhisper({})).toBe('base');
     expect(modeloWhisper({ MCP_WHATSAPP_MODELO: 'small' })).toBe('small');
     expect(modeloWhisper({ MCP_WHATSAPP_MODELO: 'xpto' })).toBe('base');
+    expect(modeloWhisper({ MCP_WHATSAPP_MODELO: '' })).toBe('base');
+    expect(modeloWhisper({ MCP_WHATSAPP_MODELO: '${user_config.modelo}' })).toBe('base');
   });
 });
 
