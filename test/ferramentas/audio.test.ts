@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FERRAMENTAS } from '../../src/ferramentas/index.js';
 import { AVISO_TERCEIROS } from '../../src/ferramentas/base.js';
 import { MAX_DURACAO_S } from '../../src/ferramentas/audio.js';
+import { PRAZO_TRANSCRICAO_MS } from '../../src/config.js';
 import { ErroWhatsapp } from '../../src/whatsapp/tipos.js';
 import { armazemSemeado } from '../ajuda/armazem.js';
 import { conectar } from '../ajuda/cliente-mcp.js';
@@ -134,5 +135,43 @@ describe('transcrever_audio', () => {
     // O que terminou ficou guardado: pedir de novo só o id que faltou.
     expect(armazem.transcricao('A2')).toBe('transcrição');
     expect(armazem.transcricao('A3')).toBeNull();
+  });
+
+  it('áudio único mais lento que o prazo volta com erro de tempo e fica guardado quando termina', async () => {
+    const relogio = relogioFalso();
+    const armazem = armazemSemeado({ mensagens: [audio('A1')] });
+    let terminar!: (t: string) => void;
+    const transcritor = transcritorFalso({ transcrever: () => new Promise<string>((r) => { terminar = r; }) });
+    // O download consome quase todo o prazo: sobram 30 ms (de verdade) para a transcrição.
+    const conexao = conexaoFalsa({ baixarMidia: async () => { relogio.avancar(PRAZO_TRANSCRICAO_MS - 30); return OGG; } });
+    const { chamar } = await conectar({ ...deps(armazem, conexao, transcritor), agora: relogio.agora });
+
+    const r = (await chamar('transcrever_audio', { ids: ['A1'] })).json;
+    expect(r.audios).toEqual([{ id: 'A1', erro: 'Não deu tempo de transcrever este áudio agora; peça de novo só este id.' }]);
+
+    // Pedido de novo enquanto ainda transcreve: espera a mesma transcrição, sem baixar nem transcrever de novo.
+    const outra = chamar('transcrever_audio', { ids: ['A1'] });
+    await new Promise((r) => setTimeout(r, 20));
+    terminar('terminou depois');
+    expect((await outra).json.audios[0]).toMatchObject({ id: 'A1', transcricao: 'terminou depois' });
+    expect(armazem.transcricao('A1')).toBe('terminou depois');
+    expect(conexao.chamadas.filter((c) => c.metodo === 'baixarMidia')).toHaveLength(1);
+    expect(transcritor.chamadas.filter((c) => c.metodo === 'transcrever')).toHaveLength(1);
+
+    expect((await chamar('transcrever_audio', { ids: ['A1'] })).json.audios[0]).toMatchObject({ cache: true, transcricao: 'terminou depois' });
+  });
+
+  it('transcrição que termina depois do prazo é guardada para o próximo pedido', async () => {
+    const relogio = relogioFalso();
+    const armazem = armazemSemeado({ mensagens: [audio('A1')] });
+    let terminar!: (t: string) => void;
+    const transcritor = transcritorFalso({ transcrever: () => new Promise<string>((r) => { terminar = r; }) });
+    const conexao = conexaoFalsa({ baixarMidia: async () => { relogio.avancar(PRAZO_TRANSCRICAO_MS - 30); return OGG; } });
+    const { chamar } = await conectar({ ...deps(armazem, conexao, transcritor), agora: relogio.agora });
+    expect((await chamar('transcrever_audio', { ids: ['A1'] })).json.audios[0].erro).toMatch(/Não deu tempo/);
+    terminar('guardada');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(armazem.transcricao('A1')).toBe('guardada');
+    expect((await chamar('transcrever_audio', { ids: ['A1'] })).json.audios[0]).toMatchObject({ cache: true, transcricao: 'guardada' });
   });
 });

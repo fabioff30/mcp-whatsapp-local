@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { paraMensagem } from '../dominio/mensagens.js';
 import { PRAZO_TRANSCRICAO_MS } from '../config.js';
+import type { Armazem } from '../armazem/armazem.js';
+import type { Transcritor } from '../transcricao/whisper.js';
 import { ErroWhatsapp } from '../whatsapp/tipos.js';
 import { AVISO_TERCEIROS, definir, type Deps } from './base.js';
 
@@ -34,29 +36,81 @@ async function transcreverUm(id: string, deps: Deps, prazoAte: number): Promise<
   if (duracao > MAX_DURACAO_S) return { id, erro: `Áudio longo demais para transcrever (máx. ${MAX_DURACAO_S / 60} min).` };
   if (deps.agora().getTime() >= prazoAte) return { id, erro: ERRO_PRAZO };
 
-  const modelo = transcritor.estadoModelo();
-  if (modelo.estado !== 'pronto') {
-    // Fire-and-forget: o download segue em segundo plano; falha aqui não pode derrubar o servidor.
-    transcritor.prepararModelo().catch(() => {});
-    throw new ModeloIndisponivel(Math.round(modelo.progresso ?? 0));
+  // Pedido de novo enquanto a transcrição anterior ainda roda: espera a mesma, sem baixar de novo.
+  let execucao = emAndamento(transcritor).get(id);
+  if (!execucao) {
+    const modelo = transcritor.estadoModelo();
+    if (modelo.estado !== 'pronto') {
+      // Fire-and-forget: o download segue em segundo plano; falha aqui não pode derrubar o servidor.
+      transcritor.prepararModelo().catch(() => {});
+      throw new ModeloIndisponivel(Math.round(modelo.progresso ?? 0));
+    }
+
+    let ogg: Uint8Array;
+    try {
+      ogg = await conexao.baixarMidia(msg);
+    } catch (e) {
+      // Mídia velha ou download que falhou valem só para este id; o resto (não conectado, em uso...) sobe.
+      if (e instanceof ErroWhatsapp && (e.codigo === 'midia_indisponivel' || e.codigo === 'falha')) return { id, erro: e.message };
+      throw e;
+    }
+    execucao = iniciarTranscricao(transcritor, armazem, id, msg.jid, ogg);
   }
 
-  let ogg: Uint8Array;
+  let texto: string | typeof ESTOUROU;
   try {
-    ogg = await conexao.baixarMidia(msg);
-  } catch (e) {
-    // Mídia velha ou download que falhou valem só para este id; o resto (não conectado, em uso...) sobe.
-    if (e instanceof ErroWhatsapp && (e.codigo === 'midia_indisponivel' || e.codigo === 'falha')) return { id, erro: e.message };
-    throw e;
-  }
-  let texto: string;
-  try {
-    texto = await transcritor.transcrever(ogg);
+    texto = await comPrazo(execucao, prazoAte - deps.agora().getTime());
   } catch {
     return { id, erro: 'Falha ao transcrever o áudio.' };
   }
-  armazem.gravarTranscricao({ id, jid: msg.jid, texto, modelo: transcritor.modelo });
+  if (texto === ESTOUROU) return { id, erro: ERRO_PRAZO };
   return { ...base, transcricao: texto };
+}
+
+/** Transcrições em andamento, por transcritor e id da mensagem. */
+const andamentos = new WeakMap<Transcritor, Map<string, Promise<string>>>();
+
+function emAndamento(t: Transcritor): Map<string, Promise<string>> {
+  let mapa = andamentos.get(t);
+  if (!mapa) andamentos.set(t, (mapa = new Map()));
+  return mapa;
+}
+
+/**
+ * Começa a transcrição e grava o resultado quando terminar, mesmo que a chamada já tenha
+ * respondido "não deu tempo": assim o próximo pedido sai do que ficou guardado.
+ */
+function iniciarTranscricao(t: Transcritor, armazem: Armazem, id: string, jid: string, ogg: Uint8Array): Promise<string> {
+  const mapa = emAndamento(t);
+  const execucao = t
+    .transcrever(ogg)
+    .then((texto) => {
+      try {
+        armazem.gravarTranscricao({ id, jid, texto, modelo: t.modelo });
+      } catch {
+        // banco fechado (dados apagados no meio): a transcrição só não fica guardada
+      }
+      return texto;
+    })
+    .finally(() => mapa.delete(id));
+  execucao.catch(() => {}); // quem desistiu por prazo não espera mais; a falha não pode ficar solta
+  mapa.set(id, execucao);
+  return execucao;
+}
+
+const ESTOUROU = Symbol('estourou');
+
+/** Espera a promessa por até `ms`; depois disso devolve ESTOUROU (a promessa segue rodando). */
+async function comPrazo<T>(p: Promise<T>, ms: number): Promise<T | typeof ESTOUROU> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const prazo = new Promise<typeof ESTOUROU>((r) => {
+    timer = setTimeout(() => r(ESTOUROU), Math.max(0, ms));
+  });
+  try {
+    return await Promise.race([p, prazo]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export const transcreverAudio = definir({
