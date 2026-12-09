@@ -20,7 +20,7 @@ function tsDaConversa(c: LinhaConversa): number {
 }
 
 /** Nome do contato guardado para o jid da conversa (ou para o telefone dela). */
-function nomeDoContato(c: LinhaConversa, contatos: Map<string, LinhaContato>): string | null {
+export function nomeDoContato(c: LinhaConversa, contatos: Map<string, LinhaContato>): string | null {
   const k = contatos.get(c.jid) ?? (c.jidAlt ? contatos.get(c.jidAlt) : undefined);
   return k?.nome?.trim() || k?.pushName?.trim() || null;
 }
