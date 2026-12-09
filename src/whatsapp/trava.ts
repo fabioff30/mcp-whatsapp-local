@@ -1,0 +1,182 @@
+import { chmodSync, existsSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { VIDA_TRAVA_MS } from '../config.js';
+
+const INTERVALO_MS = 250;
+/** Depois disso a guarda de tomada é considerada abandonada (processo morreu no meio). */
+const VIDA_GUARDA_MS = 5_000;
+
+export interface OpcoesTrava {
+  vidaMs?: number;
+  pid?: number;
+  agora?: () => number;
+  vivo?: (pid: number) => boolean;
+}
+
+interface Conteudo {
+  pid: number;
+  batida: number;
+}
+
+/** Consulta o sistema: EPERM quer dizer que o processo existe, só não é nosso. */
+function pidVivo(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+function dormir(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+/**
+ * Trava de arquivo: só um processo por vez fica com o socket do WhatsApp.
+ * Quem segura precisa chamar renovar() de tempos em tempos; uma trava cujo
+ * dono morreu ou parou de renovar é tomada pelo próximo.
+ */
+export class Trava {
+  private readonly vidaMs: number;
+  private readonly pid: number;
+  private readonly agora: () => number;
+  private readonly vivo: (pid: number) => boolean;
+  private readonly guarda: string;
+
+  constructor(
+    private readonly caminho: string,
+    opts: OpcoesTrava = {},
+  ) {
+    this.vidaMs = opts.vidaMs ?? VIDA_TRAVA_MS;
+    this.pid = opts.pid ?? process.pid;
+    this.agora = opts.agora ?? Date.now;
+    this.vivo = opts.vivo ?? pidVivo;
+    this.guarda = `${caminho}.tomada`;
+  }
+
+  /** Cria a trava; se já existe e está velha, toma. */
+  tentar(): boolean {
+    if (this.criar()) return true;
+    const atual = this.ler();
+    if (atual && atual.pid === this.pid && !this.velha(atual)) return true;
+    if (atual && !this.velha(atual)) return false;
+    return this.tomar();
+  }
+
+  /** Tenta a cada 250 ms até conseguir ou esgotar esperaMs. */
+  async adquirir(esperaMs: number): Promise<boolean> {
+    const limite = Date.now() + esperaMs;
+    for (;;) {
+      if (this.tentar()) return true;
+      if (Date.now() >= limite) return false;
+      await dormir(INTERVALO_MS);
+    }
+  }
+
+  /** Reescreve a batida. Não faz nada se outro processo é o dono. */
+  renovar(): void {
+    if (!this.dona()) return;
+    // Troca atômica: quem lê nunca vê um arquivo pela metade (que contaria como velho).
+    const temp = `${this.caminho}.${this.pid}.tmp`;
+    try {
+      this.escrever(temp, 'w');
+      renameSync(temp, this.caminho);
+    } catch {
+      try {
+        unlinkSync(temp);
+      } catch {
+        /* nada a limpar */
+      }
+    }
+  }
+
+  /** Apaga a trava só se este processo for o dono. */
+  liberar(): void {
+    if (!this.dona()) return;
+    try {
+      unlinkSync(this.caminho);
+    } catch {
+      /* já sumiu */
+    }
+  }
+
+  dona(): boolean {
+    return this.ler()?.pid === this.pid;
+  }
+
+  private velha(c: Conteudo): boolean {
+    return this.agora() - c.batida > this.vidaMs || !this.vivo(c.pid);
+  }
+
+  /** Arquivo ausente ou ilegível volta null; o chamador trata ilegível como velho. */
+  private ler(): Conteudo | null {
+    try {
+      const j = JSON.parse(readFileSync(this.caminho, 'utf8')) as Partial<Conteudo>;
+      if (typeof j.pid === 'number' && typeof j.batida === 'number') return { pid: j.pid, batida: j.batida };
+    } catch {
+      /* ausente ou corrompido */
+    }
+    return null;
+  }
+
+  private escrever(destino: string, flag: 'wx' | 'w'): void {
+    const corpo: Conteudo = { pid: this.pid, batida: this.agora() };
+    writeFileSync(destino, JSON.stringify(corpo), { flag, mode: 0o600 });
+    if (process.platform !== 'win32') chmodSync(destino, 0o600);
+  }
+
+  private criar(): boolean {
+    try {
+      this.escrever(this.caminho, 'wx');
+      return true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      throw e;
+    }
+  }
+
+  /**
+   * Tomada de trava velha, segura contra dois processos que a viram velha ao
+   * mesmo tempo. Sem cuidado, os dois apagariam e um apagaria a trava nova do
+   * outro. Por isso a tomada passa por uma guarda criada com 'wx': só um entra;
+   * dentro dela relemos a trava (pode já ter sido tomada), apagamos a velha e
+   * criamos a nossa com 'wx'. Quem não pegou a guarda devolve false e tenta de
+   * novo na próxima volta do adquirir().
+   */
+  private tomar(): boolean {
+    try {
+      this.escrever(this.guarda, 'wx');
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      this.limparGuardaAbandonada();
+      return false;
+    }
+    try {
+      const atual = this.ler();
+      if (atual && !this.velha(atual)) return atual.pid === this.pid;
+      try {
+        unlinkSync(this.caminho);
+      } catch {
+        /* já sumiu */
+      }
+      return this.criar();
+    } finally {
+      try {
+        unlinkSync(this.guarda);
+      } catch {
+        /* nada a limpar */
+      }
+    }
+  }
+
+  /** Se um processo morreu segurando a guarda, ela não pode travar todo mundo para sempre. */
+  private limparGuardaAbandonada(): void {
+    try {
+      if (existsSync(this.guarda) && this.agora() - statSync(this.guarda).mtimeMs > VIDA_GUARDA_MS) {
+        unlinkSync(this.guarda);
+      }
+    } catch {
+      /* outro processo limpou antes */
+    }
+  }
+}
