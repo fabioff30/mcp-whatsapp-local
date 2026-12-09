@@ -75,6 +75,34 @@ describe('conectar_whatsapp', () => {
   });
 });
 
+describe('conectar_whatsapp sem página', () => {
+  it('se a página falhar, ainda devolve a imagem e o arquivo', async () => {
+    const { d } = ambiente('nao_conectado', { qrAtual: () => '2@abc,def,ghi' });
+    d.pareamento = {
+      iniciarPaginaQr: async () => {
+        throw new Error('porta indisponível');
+      },
+      abrirNavegador: () => {},
+    };
+    const r = await (await conectar(d)).chamar('conectar_whatsapp');
+    expect(r.erro).toBe(false);
+    expect(r.conteudo[1].type).toBe('image');
+    expect(r.json.pagina).toBeNull();
+    expect(existsSync(r.json.arquivo_qr)).toBe(true);
+    expect(r.json.instrucoes).toContain('Escaneie a imagem');
+  });
+
+  it('se o navegador falhar ao abrir, mantém a página no resultado', async () => {
+    const { d } = ambiente('nao_conectado', { qrAtual: () => '2@abc,def,ghi' });
+    d.pareamento!.abrirNavegador = () => {
+      throw new Error('sem navegador');
+    };
+    const r = await (await conectar(d)).chamar('conectar_whatsapp');
+    expect(r.erro).toBe(false);
+    expect(r.conteudo[1].type).toBe('image');
+  });
+});
+
 describe('desconectar_whatsapp', () => {
   it('desconectar repassa apagar_dados', async () => {
     const { d, conexao } = ambiente('pronto');

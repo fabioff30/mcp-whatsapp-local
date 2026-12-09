@@ -17,6 +17,9 @@ const instrucoesCodigo = (codigo: string) =>
 const INSTRUCOES_QR =
   'Abri uma página no seu navegador com o QR. No celular, abra o WhatsApp → Configurações (ou os três pontinhos) → Aparelhos conectados → Conectar aparelho e aponte a câmera para o QR. Se a página não abriu, use o endereço em "pagina" ou o arquivo em "arquivo_qr". Depois me peça para ver o status.';
 
+const INSTRUCOES_SO_IMAGEM =
+  'Não consegui abrir a página do QR. Escaneie a imagem que acompanha esta resposta (ou abra o arquivo em "arquivo_qr"): no celular, abra o WhatsApp → Configurações (ou os três pontinhos) → Aparelhos conectados → Conectar aparelho e aponte a câmera para o QR. Depois me peça para ver o status.';
+
 export const conectarWhatsapp = definir({
   nome: 'conectar_whatsapp',
   descricao:
@@ -51,17 +54,27 @@ export const conectarWhatsapp = definir({
     writeFileSync(caminho, png, { mode: 0o600 });
     if (process.platform !== 'win32') chmodSync(caminho, 0o600);
 
-    const p = pareamento ?? { iniciarPaginaQr, abrirNavegador };
-    const pagina = await p.iniciarPaginaQr({
-      qrAtual: () => conexao.qrAtual(),
-      // Sem QR e com sessão em andamento: o celular leu o código (ou o pareamento acabou de terminar).
-      conectado: () => {
-        const e = conexao.estado().estado;
-        return (e === 'sincronizando' || e === 'pronto') && conexao.qrAtual() === null;
-      },
-    });
-    p.abrirNavegador(pagina.url);
-    return new RespostaComImagem({ pagina: pagina.url, arquivo_qr: caminho, instrucoes: INSTRUCOES_QR }, png);
+    // A página é um conforto: se não subir ou o navegador não abrir, a imagem e o arquivo bastam.
+    let url: string | null = null;
+    try {
+      const p = pareamento ?? { iniciarPaginaQr, abrirNavegador };
+      const pagina = await p.iniciarPaginaQr({
+        qrAtual: () => conexao.qrAtual(),
+        // Sem QR e com sessão em andamento: o celular leu o código (ou o pareamento acabou de terminar).
+        conectado: () => {
+          const e = conexao.estado().estado;
+          return (e === 'sincronizando' || e === 'pronto') && conexao.qrAtual() === null;
+        },
+      });
+      url = pagina.url;
+      p.abrirNavegador(url);
+    } catch {
+      // segue só com a imagem
+    }
+    return new RespostaComImagem(
+      { pagina: url, arquivo_qr: caminho, instrucoes: url ? INSTRUCOES_QR : INSTRUCOES_SO_IMAGEM },
+      png,
+    );
   },
 });
 

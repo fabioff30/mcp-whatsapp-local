@@ -34,7 +34,7 @@ ol{text-align:left;line-height:1.6}
 <script>
 async function atualizar(){
   try{
-    const r=await fetch('estado',{cache:'no-store'});
+    const r=await fetch(location.pathname.replace(/[/]$/,'')+'/estado',{cache:'no-store'});
     const e=await r.json();
     if(e.conectado){
       document.getElementById('qr').hidden=true;

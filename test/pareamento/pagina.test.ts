@@ -33,6 +33,16 @@ describe('página do QR', () => {
     expect(e.qr_svg).toMatch(/^<\?xml|^<svg/);
   });
 
+  it('o script da página alcança a rota de estado a partir da URL da página', async () => {
+    const { url } = await subir({ qrAtual: () => 'x', conectado: () => false });
+    const html = await (await fetch(url)).text();
+    const expr = /fetch\((.+?),\{cache/.exec(html)![1]!;
+    const alvo = new Function('location', `return ${expr}`)({ pathname: new URL(url).pathname }) as string;
+    const r = await fetch(new URL(alvo, url));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toHaveProperty('conectado', false);
+  });
+
   it('sem QR o svg é null e, conectado, não mostra mais o QR', async () => {
     const a = await subir({ qrAtual: () => null, conectado: () => false });
     expect(await (await fetch(`${a.url}/estado`)).json()).toEqual({ qr_svg: null, conectado: false });
