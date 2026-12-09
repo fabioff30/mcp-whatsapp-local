@@ -124,7 +124,7 @@ describe('cli', () => {
     expect(readdirSync(pasta).sort()).toEqual(['home']); // nem a pasta de dados foi aberta
   });
 
-  it('desinstalar não apaga a trava de outro app vivo e manda fechar os outros apps', () => {
+  it('desinstalar com outro app usando o WhatsApp não apaga nada e manda fechar os outros apps', () => {
     const home = path.join(pasta, 'home');
     mkdirSync(home);
     // Outro processo vivo (este, o do teste) com a trava recém-renovada.
@@ -132,11 +132,20 @@ describe('cli', () => {
     writeFileSync(path.join(pasta, 'qr.png'), 'x');
 
     const r = rodarComHome(home, ['desinstalar'], 's\n');
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain('Dados apagados.');
-    expect(r.stdout).toContain('Feche os outros aplicativos.');
-    expect(r.stdout).toContain('Se este computador ainda aparecer no celular em Aparelhos conectados');
-    expect(readdirSync(pasta).sort()).toEqual(['home', 'trava']);
+    expect(r.status).toBe(1);
+    expect(r.stdout).not.toContain('Dados apagados.');
+    expect(r.stderr).toContain('Outro aplicativo (Claude, Cursor...) está usando o WhatsApp agora, então não desconectei nem apaguei nada.');
+    expect(r.stderr).toContain('rode este comando de novo');
+    expect(readdirSync(pasta).sort()).toEqual(['dados.db', 'home', 'qr.png', 'trava']);
+  });
+
+  it('sair com outro app usando o WhatsApp não apaga nada', () => {
+    writeFileSync(path.join(pasta, 'trava'), JSON.stringify({ pid: process.pid, batida: Date.now() }));
+    const r = rodar(['sair'], 's\n');
+    expect(r.status).toBe(1);
+    expect(r.stdout).not.toContain('Pronto');
+    expect(r.stderr).toContain('não desconectei nem apaguei nada');
+    expect(existsSync(path.join(pasta, 'dados.db'))).toBe(true);
   });
 
   it('desinstalar sem outro app apaga a pasta de dados inteira', () => {

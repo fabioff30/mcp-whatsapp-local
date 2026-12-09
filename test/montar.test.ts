@@ -64,6 +64,9 @@ describe('montarDeps', () => {
       try {
         const r = await chamar('desconectar_whatsapp', { apagar_dados: true });
         expect(r.erro).toBe(true);
+        expect(r.texto).toBe(
+          'A sessão deste computador foi encerrada, mas não consegui apagar os dados guardados: outro aplicativo (Claude, Cursor...) está com eles abertos. Feche os outros aplicativos e peça de novo para desconectar apagando os dados.',
+        );
       } finally {
         chmodSync(pasta, 0o700);
       }

@@ -17,7 +17,7 @@ import type { LinhaMensagem } from '../dominio/tipos.js';
 import { usarSessaoSqlite } from './sessao.js';
 import { ligarSincronizador } from './sincronizador.js';
 import { Trava, type OpcoesTrava } from './trava.js';
-import { ErroWhatsapp, type Conexao, type EstadoWhatsapp, type SocketMinimo } from './tipos.js';
+import { ErroWhatsapp, LEMBRETE_CELULAR, type Conexao, type EstadoWhatsapp, type SocketMinimo } from './tipos.js';
 
 /** Quanto esperar o primeiro QR de um socket novo antes de desistir do pareamento. */
 const ESPERA_QR_MS = 20_000;
@@ -34,6 +34,10 @@ const MSG_JA_CONECTADO =
 const MSG_MIDIA_INDISPONIVEL = 'A mídia não está mais disponível no WhatsApp (mensagem antiga).';
 const MSG_MIDIA_FALHOU = 'Não consegui baixar a mídia agora; tente de novo em instantes.';
 const MSG_QR_NAO_CHEGOU = 'O WhatsApp não respondeu ao pedido de pareamento. Tente de novo em instantes.';
+const MSG_EM_USO_AO_SAIR =
+  'Outro aplicativo (Claude, Cursor...) está usando o WhatsApp agora. Feche-o ou espere uns 3 minutos e peça de novo para desconectar.';
+const MSG_NAO_APAGOU =
+  'A sessão deste computador foi encerrada, mas não consegui apagar os dados guardados: outro aplicativo (Claude, Cursor...) está com eles abertos. Feche os outros aplicativos e peça de novo para desconectar apagando os dados.';
 const MSG_ENCERRADA =
   'O WhatsApp foi desconectado e os dados foram apagados. Reinicie o aplicativo e peça: "conecta meu WhatsApp".';
 
@@ -661,16 +665,27 @@ class ConexaoBaileys implements Conexao {
   /**
    * Tira o aparelho do celular (`logout`) se der para conectar; senão só apaga a sessão local.
    * Com `apagarDados`, fecha o banco e apaga dados.db (+ -wal/-shm), modelos/ e qr.png.
+   *
+   * Se outro processo vivo segura a trava (está com o socket aberto ou pareando), não apaga nada
+   * e lança `em_uso`: apagar a sessão ou o banco por baixo de um socket vivo deixaria o outro app
+   * com chaves pela metade (parece conectado, mas não decifra mais nada).
+   *
+   * `saiuDoCelular` é false quando havia sessão e o logout não aconteceu (sem internet, por
+   * exemplo): o aparelho pode continuar em Aparelhos conectados no celular.
    */
-  async desconectar(apagarDados: boolean): Promise<void> {
-    if (this.encerrada) return;
+  async desconectar(apagarDados: boolean): Promise<{ saiuDoCelular: boolean }> {
+    if (this.encerrada) return { saiuDoCelular: true };
+    this.atualizarCreds();
+    const pareado = this.sessao.pareado();
+    if (!pareado && !this.sock && this.trava.emUsoPorOutro()) throw new ErroWhatsapp('em_uso', MSG_EM_USO_AO_SAIR);
+
     this.pareando = null;
     this.qr = null;
     this.emSyncInicial = false;
     this.limparTeto();
 
-    this.atualizarCreds();
-    if (this.sessao.pareado()) {
+    let saiuDoCelular = !pareado;
+    if (pareado) {
       const sock = await this.socketParaSair();
       if (sock) {
         // tira os ouvintes antes: o close com loggedOut do logout não pode virar sessao_encerrada
@@ -679,10 +694,13 @@ class ConexaoBaileys implements Conexao {
         this.sock = null;
         try {
           await sock.logout();
+          saiuDoCelular = true;
         } catch (e) {
           this.logger.warn({ err: e }, 'logout falhou; apagando só a sessão local');
         }
         encerrarSock(sock);
+      } else if (this.trava.emUsoPorOutro()) {
+        throw new ErroWhatsapp('em_uso', MSG_EM_USO_AO_SAIR);
       }
     }
     this.pararTudo();
@@ -692,11 +710,31 @@ class ConexaoBaileys implements Conexao {
     if (apagarDados) {
       this.encerrada = true;
       this.db.close();
-      for (const nome of ['dados.db', 'dados.db-wal', 'dados.db-shm', 'qr.png']) {
-        rmSync(path.join(this.pasta, nome), { force: true });
-      }
-      rmSync(path.join(this.pasta, 'modelos'), { recursive: true, force: true });
+      this.apagarArquivos(saiuDoCelular);
     }
+    return { saiuDoCelular };
+  }
+
+  /**
+   * Apaga os arquivos da pasta de dados. No Windows, um arquivo aberto por outro app (EBUSY/EPERM)
+   * não sai; a pessoa fecha os outros apps e pede de novo (a sessão já foi apagada).
+   */
+  private apagarArquivos(saiuDoCelular: boolean): void {
+    let falha: unknown = null;
+    const apagar = (nome: string) => {
+      try {
+        rmSync(path.join(this.pasta, nome), { recursive: true, force: true });
+      } catch (e) {
+        falha ??= e;
+      }
+    };
+    for (const nome of ['dados.db', 'dados.db-wal', 'dados.db-shm', 'qr.png', 'modelos']) apagar(nome);
+    if (falha == null) return;
+    const codigo = (falha as NodeJS.ErrnoException).code;
+    if (codigo === 'EBUSY' || codigo === 'EPERM' || codigo === 'EACCES' || codigo === 'ENOTEMPTY') {
+      throw new ErroWhatsapp('falha', saiuDoCelular ? MSG_NAO_APAGOU : `${MSG_NAO_APAGOU} ${LEMBRETE_CELULAR}`);
+    }
+    throw falha;
   }
 
   /** Socket aberto para o logout: o atual, ou um novo se a trava estiver livre. */

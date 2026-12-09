@@ -9,7 +9,7 @@ import { montarDeps } from '../montar.js';
 import { abrirNavegador } from '../pareamento/navegador.js';
 import { iniciarPaginaQr } from '../pareamento/pagina.js';
 import { iniciarStdio } from '../servidor.js';
-import { ErroWhatsapp, type Conexao } from '../whatsapp/tipos.js';
+import { ErroWhatsapp, LEMBRETE_CELULAR, type Conexao } from '../whatsapp/tipos.js';
 import { Trava } from '../whatsapp/trava.js';
 import { detectarClientes, entradaDaPlataforma, ErroConfiguracao, instalarEm, removerDe, temComando } from './clientes.js';
 
@@ -398,7 +398,21 @@ async function status(s: Sessao): Promise<number> {
   return 0;
 }
 
-const LEMBRETE_CELULAR = 'Se este computador ainda aparecer no celular em Aparelhos conectados, toque nele e escolha Desconectar.';
+const AVISO_CELULAR = `Não consegui avisar o celular (sem internet?). ${LEMBRETE_CELULAR}`;
+
+/** Desconecta; se outro app está usando o WhatsApp, explica e devolve null (nada foi apagado). */
+async function desconectarOuExplicar(conexao: Conexao, apagar: boolean): Promise<{ saiuDoCelular: boolean } | null> {
+  try {
+    return await conexao.desconectar(apagar);
+  } catch (e) {
+    if (!(e instanceof ErroWhatsapp) || e.codigo !== 'em_uso') throw e;
+    err(
+      'Outro aplicativo (Claude, Cursor...) está usando o WhatsApp agora, então não desconectei nem apaguei nada. ' +
+        'Feche os outros aplicativos (ou espere uns 3 minutos) e rode este comando de novo.',
+    );
+    return null;
+  }
+}
 
 async function sair(s: Sessao): Promise<number> {
   const { conexao } = s.deps();
@@ -409,15 +423,14 @@ async function sair(s: Sessao): Promise<number> {
     return 0;
   }
   out('Desconectando... (pode levar alguns segundos)');
-  await conexao.desconectar(apagar);
+  const r = await desconectarOuExplicar(conexao, apagar);
+  if (!r) return 1;
   out(
     apagar
       ? 'Pronto: este computador foi desconectado do seu WhatsApp e os dados guardados aqui foram apagados.'
       : 'Pronto: este computador foi desconectado do seu WhatsApp. O histórico guardado continua aqui.',
   );
-  if (estado !== 'nao_conectado') {
-    out(LEMBRETE_CELULAR);
-  }
+  if (!r.saiuDoCelular) out(AVISO_CELULAR);
   return 0;
 }
 
@@ -442,14 +455,12 @@ async function desinstalar(s: Sessao): Promise<number> {
     );
     if (apagar) {
       out('Desconectando e apagando... (pode levar alguns segundos)');
-      const trava = new Trava(path.join(pasta, 'trava'));
-      // Se outro app segura a trava (e não a solta durante a espera), o logout não acontece.
-      let outroApp = trava.emUsoPorOutro();
-      await s.deps().conexao.desconectar(true);
+      const r = await desconectarOuExplicar(s.deps().conexao, true);
+      if (!r) return 1;
       await s.encerrar();
-      outroApp ||= trava.emUsoPorOutro();
       // Só o que é nosso, e a trava só se ninguém vivo a segura; a pasta sai se ficar vazia
       // (MCP_WHATSAPP_PASTA pode apontar para uma pasta com outras coisas).
+      const trava = new Trava(path.join(pasta, 'trava'));
       if (!trava.emUsoPorOutro()) rmSync(path.join(pasta, 'trava'), { force: true });
       try {
         rmdirSync(pasta);
@@ -457,10 +468,7 @@ async function desinstalar(s: Sessao): Promise<number> {
         // sobrou algo
       }
       out('Dados apagados.');
-      if (outroApp) {
-        out('Outro aplicativo (Claude, Cursor...) estava usando o WhatsApp, então não deu para desconectar pelo WhatsApp. Feche os outros aplicativos.');
-        out(LEMBRETE_CELULAR);
-      }
+      if (!r.saiuDoCelular) out(AVISO_CELULAR);
     } else {
       out(`Os dados ficaram em ${pasta}. Para apagá-los depois, rode este comando de novo.`);
     }

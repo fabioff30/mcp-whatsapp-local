@@ -36,7 +36,7 @@ export function conexaoFalsa(parcial: Parcial = {}): ConexaoFalsa {
     parearPorCodigo: async () => 'ABCD-EFGH',
     qrAtual: () => null,
     iniciarPareamentoQr: async () => {},
-    desconectar: async () => {},
+    desconectar: async () => ({ saiuDoCelular: true }),
     fechar: async () => {},
   };
   const conexao: Record<string, unknown> = { chamadas };

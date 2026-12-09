@@ -52,7 +52,7 @@ export function montarDeps(env: NodeJS.ProcessEnv = process.env): { deps: Deps; 
     async desconectar(apagarDados) {
       const p = partes();
       try {
-        await p.conexao.desconectar(apagarDados);
+        return await p.conexao.desconectar(apagarDados);
       } finally {
         // Banco fechado (e apagado): o próximo uso abre tudo de novo. Vale também quando apagar os
         // arquivos falha depois de o banco já estar fechado (EBUSY/EPERM no Windows, com outro app

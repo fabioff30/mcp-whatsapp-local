@@ -16,9 +16,18 @@ export interface Conexao {
   /** Texto do QR, enquanto pareando por QR. */
   qrAtual(): string | null;
   iniciarPareamentoQr(): Promise<void>;
-  desconectar(apagarDados: boolean): Promise<void>;
+  /**
+   * Tira este computador do WhatsApp e apaga a sessão (e, com `apagarDados`, os dados). Lança
+   * `em_uso` sem apagar nada se outro app está usando o WhatsApp. `saiuDoCelular` false: o
+   * celular pode não ter ficado sabendo (mostre LEMBRETE_CELULAR).
+   */
+  desconectar(apagarDados: boolean): Promise<{ saiuDoCelular: boolean }>;
   fechar(): Promise<void>;
 }
+
+/** Para quando o celular pode não ter ficado sabendo da saída. */
+export const LEMBRETE_CELULAR =
+  'Se este computador ainda aparecer no celular em Aparelhos conectados, toque nele e escolha Desconectar.';
 
 export type CodigoErroWhatsapp = 'nao_conectado' | 'em_uso' | 'sessao_encerrada' | 'midia_indisponivel' | 'falha';
 

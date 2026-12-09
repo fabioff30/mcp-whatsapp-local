@@ -6,6 +6,7 @@ import { garantirPasta } from '../config.js';
 import { ErroEntrada } from '../dominio/erros.js';
 import { abrirNavegador } from '../pareamento/navegador.js';
 import { iniciarPaginaQr } from '../pareamento/pagina.js';
+import { LEMBRETE_CELULAR } from '../whatsapp/tipos.js';
 import { definir, RespostaComImagem } from './base.js';
 
 const ESPERA_QR_MS = 15_000;
@@ -97,7 +98,11 @@ export const desconectarWhatsapp = definir({
   }),
   anotacoes: { destructiveHint: true, openWorldHint: true },
   async executar(a, { conexao }) {
-    await conexao.desconectar(a.apagar_dados);
-    return { desconectado: true, dados_apagados: a.apagar_dados };
+    const { saiuDoCelular } = await conexao.desconectar(a.apagar_dados);
+    return {
+      desconectado: true,
+      dados_apagados: a.apagar_dados,
+      ...(saiuDoCelular ? {} : { aviso: `Não consegui avisar o celular (sem internet?). ${LEMBRETE_CELULAR}` }),
+    };
   },
 });

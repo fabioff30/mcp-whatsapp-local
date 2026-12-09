@@ -373,7 +373,7 @@ describe('desconectar', () => {
     writeFileSync(path.join(pasta, 'qr.png'), 'x');
     await abrirPronto(c);
 
-    await c.desconectar(true);
+    expect(await c.desconectar(true)).toEqual({ saiuDoCelular: true });
 
     expect(metodos(0)).toContain('logout');
     for (const nome of ['dados.db', 'dados.db-wal', 'dados.db-shm', 'modelos', 'qr.png', 'trava']) {
@@ -387,11 +387,77 @@ describe('desconectar', () => {
     const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
     armazem.gravarMensagens([linha({ id: 'FICA' })]);
     await abrirPronto(c);
-    await c.desconectar(false);
+    expect(await c.desconectar(false)).toEqual({ saiuDoCelular: true });
     expect(metodos(0)).toContain('logout');
     expect(usarSessaoSqlite(db).pareado()).toBe(false);
     expect(armazem.mensagem('FICA')).not.toBeNull();
     expect(c.estado().estado).toBe('nao_conectado');
+  });
+
+  it('outro app com a conexão aberta: não apaga nada e pede para fechar o outro app', async () => {
+    const vivo = () => true;
+    db = abrirBanco(path.join(pasta, 'dados.db'));
+    armazem = new Armazem(db);
+    const s = usarSessaoSqlite(db);
+    s.state.creds.me = { id: '5584900000001:1@s.whatsapp.net', name: 'Teste' };
+    s.state.creds.account = CONTA;
+    s.salvarCreds();
+    armazem.gravarEstado('ultima_sincronizacao', String(ANTIGA_MS));
+    const dbB = abrirBanco(path.join(pasta, 'dados.db'));
+    const b = criarConexao({ armazem: new Armazem(dbB), db: dbB, pasta, criarSocket: fabrica, trava: { pid: 900002, vivo } });
+    const a = criarConexao({ armazem, db, pasta, criarSocket: fabrica, trava: { pid: 900001, vivo } });
+    conexao = a;
+    try {
+      await abrirPronto(b); // B fica com a trava e o socket
+      for (const apagar of [false, true]) {
+        const saida = a.desconectar(apagar).catch((e) => e);
+        await vi.advanceTimersByTimeAsync(ESPERA_TRAVA_MS + 500);
+        expect(await saida).toMatchObject({
+          codigo: 'em_uso',
+          message:
+            'Outro aplicativo (Claude, Cursor...) está usando o WhatsApp agora. Feche-o ou espere uns 3 minutos e peça de novo para desconectar.',
+        });
+      }
+      expect(sockets).toHaveLength(1); // A não abriu socket
+      expect(metodos(0)).not.toContain('logout');
+      expect(usarSessaoSqlite(dbB).pareado()).toBe(true);
+      expect(existsSync(path.join(pasta, 'dados.db'))).toBe(true);
+      expect(JSON.parse(readFileSync(caminhoTrava(), 'utf8')).pid).toBe(900002);
+    } finally {
+      await b.fechar();
+      dbB.close();
+    }
+  });
+
+  it('não pareado com outro app pareando: não apaga nada', async () => {
+    const c = montar({ arquivo: true });
+    writeFileSync(caminhoTrava(), JSON.stringify({ pid: process.ppid, batida: Date.now() }));
+    await expect(c.desconectar(true)).rejects.toMatchObject({ codigo: 'em_uso' });
+    expect(existsSync(path.join(pasta, 'dados.db'))).toBe(true);
+    expect(sockets).toHaveLength(0);
+  });
+
+  it('sem conseguir abrir a conexão: apaga a sessão local e avisa que o celular não soube', async () => {
+    const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
+    const saida = c.desconectar(false);
+    await vi.advanceTimersByTimeAsync(ESPERA_PENDENTES_MS);
+    expect(await saida).toEqual({ saiuDoCelular: false });
+    expect(usarSessaoSqlite(db).pareado()).toBe(false);
+    expect(existsSync(caminhoTrava())).toBe(false);
+  });
+
+  it('logout que falha também avisa que o celular não soube', async () => {
+    const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
+    await abrirPronto(c);
+    (sockets[0].sock as any).logout = async () => { throw new Error('sem rede'); };
+    expect(await c.desconectar(false)).toEqual({ saiuDoCelular: false });
+    expect(usarSessaoSqlite(db).pareado()).toBe(false);
+  });
+
+  it('não pareado e ninguém usando: nada a tirar do celular', async () => {
+    const c = montar();
+    expect(await c.desconectar(false)).toEqual({ saiuDoCelular: true });
+    expect(sockets).toHaveLength(0);
   });
 });
 

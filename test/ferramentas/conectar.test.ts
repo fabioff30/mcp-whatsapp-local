@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/ferramentas/base.js';
-import type { EstadoWhatsapp } from '../../src/whatsapp/tipos.js';
+import { ErroWhatsapp, type EstadoWhatsapp } from '../../src/whatsapp/tipos.js';
 import { armazemSemeado } from '../ajuda/armazem.js';
 import { conectar } from '../ajuda/cliente-mcp.js';
 import { conexaoFalsa, deps } from '../ajuda/conexao-falsa.js';
@@ -110,5 +110,24 @@ describe('desconectar_whatsapp', () => {
     expect((await chamar('desconectar_whatsapp')).json).toEqual({ desconectado: true, dados_apagados: false });
     expect((await chamar('desconectar_whatsapp', { apagar_dados: true })).json).toEqual({ desconectado: true, dados_apagados: true });
     expect(conexao.chamadas.filter((c) => c.metodo === 'desconectar').map((c) => c.args)).toEqual([[false], [true]]);
+  });
+
+  it('se o celular não ficou sabendo, lembra de tirar o aparelho em Aparelhos conectados', async () => {
+    const { d } = ambiente('pronto', { desconectar: async () => ({ saiuDoCelular: false }) });
+    const r = await (await conectar(d)).chamar('desconectar_whatsapp');
+    expect(r.json).toEqual({
+      desconectado: true,
+      dados_apagados: false,
+      aviso:
+        'Não consegui avisar o celular (sem internet?). Se este computador ainda aparecer no celular em Aparelhos conectados, toque nele e escolha Desconectar.',
+    });
+  });
+
+  it('outro app usando o WhatsApp: erro que diz o que fazer, sem dizer que desconectou', async () => {
+    const msg = 'Outro aplicativo (Claude, Cursor...) está usando o WhatsApp agora. Feche-o ou espere uns 3 minutos e peça de novo para desconectar.';
+    const { d } = ambiente('pronto', { desconectar: async () => { throw new ErroWhatsapp('em_uso', msg); } });
+    const r = await (await conectar(d)).chamar('desconectar_whatsapp', { apagar_dados: true });
+    expect(r.erro).toBe(true);
+    expect(r.texto).toBe(msg);
   });
 });
