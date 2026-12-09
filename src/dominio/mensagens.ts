@@ -68,7 +68,8 @@ export function classificar(conteudo: Record<string, any> | null | undefined): C
 
 /** Converte uma mensagem guardada na forma enxuta que as ferramentas devolvem. */
 export function paraMensagem(l: LinhaMensagem): Mensagem {
-  const c = classificar(l.conteudo);
+  // Mensagem apagada guarda o conteúdo vazio; o tipo vem da linha.
+  const c: Classificacao = l.tipo === 'apagada' ? { tipo: 'apagada', texto: '' } : classificar(l.conteudo);
   const autor = l.pushName?.trim() ? l.pushName.trim() : l.deMim ? 'eu' : l.participante || null;
   const m: Mensagem = {
     id: l.id,

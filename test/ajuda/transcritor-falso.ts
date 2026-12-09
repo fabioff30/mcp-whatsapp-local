@@ -1,0 +1,38 @@
+import type { Transcritor } from '../../src/transcricao/whisper.js';
+
+type EstadoModelo = ReturnType<Transcritor['estadoModelo']>;
+
+export type TranscritorFalso = Transcritor & {
+  chamadas: { metodo: string; args: unknown[] }[];
+};
+
+type Opcoes = {
+  modelo?: string;
+  estadoModelo?: EstadoModelo | (() => EstadoModelo);
+  /** Texto fixo ou função que recebe o áudio; rejeitar simula falha. */
+  transcrever?: string | ((ogg: Uint8Array) => string | Promise<string>);
+  prepararModelo?: () => Promise<void>;
+};
+
+/** Transcritor de mentira: pronto por padrão, devolve 'transcrição' e registra as chamadas. */
+export function transcritorFalso(o: Opcoes = {}): TranscritorFalso {
+  const chamadas: TranscritorFalso['chamadas'] = [];
+  return {
+    chamadas,
+    modelo: o.modelo ?? 'small',
+    estadoModelo() {
+      chamadas.push({ metodo: 'estadoModelo', args: [] });
+      const e = o.estadoModelo ?? { estado: 'pronto', progresso: null };
+      return typeof e === 'function' ? e() : e;
+    },
+    async prepararModelo() {
+      chamadas.push({ metodo: 'prepararModelo', args: [] });
+      await o.prepararModelo?.();
+    },
+    async transcrever(ogg) {
+      chamadas.push({ metodo: 'transcrever', args: [ogg] });
+      const t = o.transcrever ?? 'transcrição';
+      return typeof t === 'function' ? t(ogg) : t;
+    },
+  };
+}
