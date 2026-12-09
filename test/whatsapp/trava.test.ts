@@ -149,6 +149,36 @@ describe('Trava', () => {
     expect(a.dona() !== b.dona()).toBe(true);
   });
 
+  it('duas travas no mesmo processo: uma não solta, renova nem toma a da outra', () => {
+    let t = 1_000;
+    const a = new Trava(caminho, { pid: 7, vivo: vivos, vidaMs: 30_000, agora: () => t });
+    const b = new Trava(caminho, { pid: 7, vivo: vivos, vidaMs: 30_000, agora: () => t });
+    expect(a.tentar()).toBe(true);
+    expect(b.tentar()).toBe(false); // mesmo pid, mas a trava é de outra instância
+    expect(b.dona()).toBe(false);
+    expect(b.emUsoPorOutro()).toBe(true);
+
+    t = 2_000;
+    b.renovar();
+    expect(JSON.parse(readFileSync(caminho, 'utf8')).batida).toBe(1_000);
+    b.liberar();
+    expect(existsSync(caminho)).toBe(true);
+    expect(a.dona()).toBe(true);
+
+    a.liberar();
+    expect(b.tentar()).toBe(true);
+    expect(a.dona()).toBe(false);
+  });
+
+  it('trava sem id (versão antiga) não conta como nossa, mesmo com o nosso pid', () => {
+    writeFileSync(caminho, JSON.stringify({ pid: 7, batida: Date.now() }));
+    const a = new Trava(caminho, { pid: 7, vivo: vivos });
+    expect(a.dona()).toBe(false);
+    expect(a.emUsoPorOutro()).toBe(true);
+    a.liberar();
+    expect(existsSync(caminho)).toBe(true);
+  });
+
   it('adquirir espera e consegue quando o outro libera', async () => {
     vi.useFakeTimers();
     const a = new Trava(caminho, { pid: 1, vivo: vivos });

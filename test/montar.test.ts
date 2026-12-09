@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { Armazem } from '../src/armazem/armazem.js';
 import { definir } from '../src/ferramentas/base.js';
 import { FERRAMENTAS } from '../src/ferramentas/index.js';
+import { VIDA_TRAVA_MS } from '../src/config.js';
 import { montarDeps } from '../src/montar.js';
 import { conectar } from './ajuda/cliente-mcp.js';
 import { socketFalso } from './ajuda/socket-falso.js';
@@ -20,6 +21,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   await fechar?.();
   vi.unstubAllEnvs();
   rmSync(pasta, { recursive: true, force: true });
@@ -171,6 +173,8 @@ describe('montarDeps', () => {
   it.skipIf(process.platform === 'win32')(
     'outro app apagou a pasta inteira (desinstalar): só leitura responde "não conectado" sem recriar nada; conectar recria',
     async () => {
+      // Só o timer de renovação da trava é falso: o resto (MCP em memória, espera da trava) segue real.
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
       const dados = path.join(pasta, 'dados');
       const sockets: ReturnType<typeof socketFalso>[] = [];
       const criarSocket = () => {
@@ -209,6 +213,64 @@ describe('montarDeps', () => {
       expect(await c).toMatchObject({ erro: false, json: { codigo: 'ABCD-EFGH' } });
       expect(existsSync(path.join(dados, 'dados.db'))).toBe(true);
       expect(b.deps.armazem.lerEstado('marca')).toBeNull();
+      expect(b.deps.conexao.estado().estado).toBe('sincronizando');
+
+      // As partes provisórias foram fechadas no fim da chamada, mas a trava é da conexão nova:
+      // continua lá, e a renovação não acha que a perdeu.
+      expect(existsSync(path.join(dados, 'trava'))).toBe(true);
+      vi.advanceTimersByTime(VIDA_TRAVA_MS / 3);
+      expect(existsSync(path.join(dados, 'trava'))).toBe(true);
+      expect(sockets[0].enviados.map((x) => x.metodo)).not.toContain('end');
+      expect(b.deps.conexao.estado().estado).toBe('sincronizando');
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'chamada antiga que termina depois de as partes novas pegarem a trava não apaga a trava delas',
+    async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const sockets: ReturnType<typeof socketFalso>[] = [];
+      const criarSocket = () => {
+        const f = socketFalso();
+        sockets.push(f);
+        return f.sock;
+      };
+      let soltar!: () => void;
+      const portao = new Promise<void>((r) => (soltar = r));
+      let comecou = false;
+      const lenta = definir({
+        nome: 'lenta',
+        descricao: 'segura a chamada até o teste soltar',
+        schema: z.object({}),
+        anotacoes: { readOnlyHint: true },
+        async executar(_a, d) {
+          comecou = true;
+          d.conexao.estado(); // usa as partes velhas, como uma transcrição longa
+          await portao;
+          return {};
+        },
+      });
+      const a = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
+      const b = montarDeps({ MCP_WHATSAPP_PASTA: pasta }, { criarSocket });
+      fechar = async () => { await a.fechar(); await b.fechar(); };
+      const { chamar } = await conectar(b.deps, [lenta, ...FERRAMENTAS], () => {});
+
+      const emCurso = chamar('lenta');
+      await vi.waitFor(() => expect(comecou).toBe(true));
+      await a.deps.conexao.desconectar(true); // outro app apaga os dados
+      await a.fechar();
+
+      const c = chamar('conectar_whatsapp', { numero: '5584900000001' }); // partes novas pegam a trava
+      await vi.waitFor(() => expect(sockets).toHaveLength(1));
+      sockets[0].emitir('connection.update', { qr: 'QR-1' });
+      expect(await c).toMatchObject({ erro: false, json: { codigo: 'ABCD-EFGH' } });
+
+      soltar();
+      expect((await emCurso).erro).toBe(false); // as partes velhas fecham agora
+      expect(existsSync(path.join(pasta, 'trava'))).toBe(true);
+      vi.advanceTimersByTime(VIDA_TRAVA_MS / 3);
+      expect(existsSync(path.join(pasta, 'trava'))).toBe(true);
+      expect(sockets[0].enviados.map((x) => x.metodo)).not.toContain('end');
       expect(b.deps.conexao.estado().estado).toBe('sincronizando');
     },
   );

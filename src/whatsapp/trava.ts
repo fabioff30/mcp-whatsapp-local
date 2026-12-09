@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { chmodSync, linkSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { VIDA_TRAVA_MS } from '../config.js';
 
@@ -21,6 +22,8 @@ export interface OpcoesTrava {
 interface Conteudo {
   pid: number;
   batida: number;
+  /** Instância dona; null numa trava de versão antiga (que nunca conta como nossa). */
+  id: string | null;
 }
 
 /** Consulta o sistema: EPERM quer dizer que o processo existe, só não é nosso. */
@@ -41,6 +44,11 @@ function dormir(ms: number): Promise<void> {
  * Trava de arquivo: só um processo por vez fica com o socket do WhatsApp.
  * Quem segura precisa chamar renovar() de tempos em tempos; uma trava cujo
  * dono morreu ou parou de renovar é tomada pelo próximo.
+ *
+ * O dono é a instância, não só o processo: o arquivo guarda o pid (para saber
+ * se o dono está vivo) e um id aleatório desta instância. Num mesmo processo
+ * pode haver uma conexão velha, ainda terminando uma chamada, e uma nova; a
+ * velha não pode soltar, renovar nem tomar como sua a trava da nova.
  */
 export class Trava {
   private readonly vidaMs: number;
@@ -48,6 +56,7 @@ export class Trava {
   private readonly agora: () => number;
   private readonly vivo: (pid: number) => boolean;
   private readonly guarda: string;
+  private readonly id = randomUUID();
 
   constructor(
     private readonly caminho: string,
@@ -81,7 +90,7 @@ export class Trava {
   renovar(): void {
     if (!this.dona()) return;
     // Troca atômica: quem lê nunca vê um arquivo pela metade (que contaria como velho).
-    const temp = `${this.caminho}.${this.pid}.tmp`;
+    const temp = `${this.caminho}.${this.id}.tmp`;
     try {
       this.escrever(temp, 'w');
       renameSync(temp, this.caminho);
@@ -105,7 +114,8 @@ export class Trava {
   }
 
   dona(): boolean {
-    return this.ler()?.pid === this.pid;
+    const atual = this.ler();
+    return atual !== null && atual.pid === this.pid && atual.id === this.id;
   }
 
   /** Outro processo vivo segura a trava agora (uma trava velha ou ausente não conta). */
@@ -132,7 +142,9 @@ export class Trava {
   private ler(): Conteudo | null {
     try {
       const j = JSON.parse(readFileSync(this.caminho, 'utf8')) as Partial<Conteudo>;
-      if (typeof j.pid === 'number' && typeof j.batida === 'number') return { pid: j.pid, batida: j.batida };
+      if (typeof j.pid === 'number' && typeof j.batida === 'number') {
+        return { pid: j.pid, batida: j.batida, id: typeof j.id === 'string' ? j.id : null };
+      }
     } catch {
       /* ausente ou corrompido */
     }
@@ -140,7 +152,7 @@ export class Trava {
   }
 
   private escrever(destino: string, flag: 'wx' | 'w'): void {
-    const corpo: Conteudo = { pid: this.pid, batida: this.agora() };
+    const corpo: Conteudo = { pid: this.pid, batida: this.agora(), id: this.id };
     writeFileSync(destino, JSON.stringify(corpo), { flag, mode: 0o600 });
     if (process.platform !== 'win32') chmodSync(destino, 0o600);
   }
@@ -153,7 +165,7 @@ export class Trava {
    * arquivo ilegível (CARENCIA_ILEGIVEL_MS) cobre a janela desse caso.
    */
   private criar(): boolean {
-    const temp = `${this.caminho}.${this.pid}.novo`;
+    const temp = `${this.caminho}.${this.id}.novo`;
     try {
       this.escrever(temp, 'w');
     } catch (e) {
