@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "mcp-whatsapp-local",
   "display_name": "WhatsApp (local)",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Use o seu WhatsApp pessoal no Claude: ler conversas, buscar mensagens, transcrever áudios e enviar respostas. Tudo roda no seu computador, sem nuvem.",
   "long_description": "Conecta o Claude ao seu WhatsApp pessoal por meio de um aparelho vinculado (como o WhatsApp Web). As mensagens ficam num banco de dados local, na sua máquina, e os áudios são transcritos localmente. Nada é enviado a servidores de terceiros além do próprio WhatsApp. Na primeira vez, peça ao Claude para conectar o WhatsApp e leia o QR code ou use o código de pareamento.",
   "author": { "name": "mcp-whatsapp-local contributors" },

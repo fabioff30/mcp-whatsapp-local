@@ -70,7 +70,7 @@ Usando, você assume esse risco.
 O jeito mais fácil é a extensão do Claude Desktop, um arquivo que termina em `.mcpb`.
 
 1. Abra a página de versões do projeto: <https://github.com/fabioff30/mcp-whatsapp-local/releases>. A versão mais nova está marcada como "Pre-release" (versão de teste).
-2. Em "Assets", baixe o arquivo `mcp-whatsapp-local-<versão>.mcpb` (por exemplo `mcp-whatsapp-local-0.1.0.mcpb`). Ele tem cerca de 50 MB.
+2. Em "Assets", baixe o arquivo `mcp-whatsapp-local-<versão>.mcpb` (por exemplo `mcp-whatsapp-local-0.1.1.mcpb`). Ele tem cerca de 50 MB.
    <!-- PRINT: página de Releases com o arquivo .mcpb destacado -->
 3. Abra o Claude Desktop.
 4. Dê dois cliques no arquivo baixado. Se não funcionar, abra no Claude Desktop o menu de Configurações, entre em **Extensões** e arraste o arquivo para essa tela. (O nome dos menus pode mudar um pouco entre versões do Claude Desktop.)

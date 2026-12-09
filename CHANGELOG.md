@@ -1,0 +1,25 @@
+# Mudanças
+
+Este projeto ainda é experimental. As versões seguem o formato `maior.menor.correção`.
+
+## 0.1.1
+
+Correções de estabilidade, principalmente para quem usa o WhatsApp em mais de um aplicativo (Claude, Cursor...) no mesmo computador.
+
+- O servidor não cai mais quando o banco de dados está ocupado por outro aplicativo na hora de uma tarefa automática (renovar a trava, marcar a sincronização, fim do prazo do pareamento) ou de um aviso do WhatsApp. A tarefa fica para a próxima vez.
+- A página do QR também não derruba mais o servidor se não conseguir ler o estado da conexão.
+- Ao desconectar, este computador só libera o WhatsApp para os outros aplicativos depois de apagar a sessão e os dados. Antes, outro aplicativo podia pegar a sessão que estava sendo apagada.
+- Pedir para desconectar enquanto outro aplicativo usa o WhatsApp não atrapalha mais o que estava em andamento neste (por exemplo, uma transcrição).
+- Quando outro aplicativo apaga os dados, o que já estava em andamento aqui termina normalmente; os pedidos novos já usam os dados novos.
+- Depois de `desinstalar` (que apaga a pasta de dados), os aplicativos ainda abertos não recriam mais a pasta só para mostrar o status ou ler conversas: respondem que o WhatsApp não está conectado. A pasta só volta quando você pede para conectar.
+- Para quem contribui: a varredura de privacidade ganhou a opção `--so-conteudo`, usada no CI, para que PRs de outras pessoas não falhem por causa do nome e do e-mail nos commits.
+
+## 0.1.0
+
+Primeira versão de teste (pré-lançamento experimental).
+
+- Servidor MCP local para usar o seu próprio WhatsApp no Claude e em outros aplicativos: listar e ler conversas, buscar mensagens e contatos, ver pendências, enviar mensagens (com limite por hora) e marcar como lidas.
+- Conexão pelo código de pareamento ou pelo QR, com os dados guardados só no seu computador.
+- Transcrição de áudios no próprio computador, com o Whisper.
+- Vários aplicativos no mesmo computador dividem a mesma pasta de dados, sem abrir duas conexões ao mesmo tempo.
+- Linha de comando para instalar, ver o status, sair e desinstalar, e extensão `.mcpb` para o Claude Desktop.
