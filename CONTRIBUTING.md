@@ -6,7 +6,7 @@ Obrigado pelo interesse! Este projeto é para uso pessoal do WhatsApp com assist
 
 ## Como rodar
 
-Precisa do Node 22.13 ou mais novo e do Git.
+Precisa do Node 22.16 ou mais novo (ou do 24 em diante; o 23 não serve) e do Git.
 
 ```
 npm install

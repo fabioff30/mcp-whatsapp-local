@@ -22,7 +22,7 @@ Este projeto é novo. O que já foi testado é só a parte automática: cerca de
 
 - Parear, sincronizar o histórico e enviar mensagens com um WhatsApp de verdade.
 - O uso no Windows e no Linux, na prática.
-- A extensão `.mcpb` instalada dentro do Claude Desktop. Isso inclui saber qual versão do Node o Claude Desktop traz embutida: o programa precisa do Node 22.13 ou mais novo (por causa do banco `node:sqlite`).
+- A extensão `.mcpb` instalada dentro do Claude Desktop. Isso inclui saber qual versão do Node o Claude Desktop traz embutida: o programa precisa do Node 22.16 ou mais novo, ou do 24 em diante (por causa do banco `node:sqlite` com a busca de texto).
 - Macs com processador Intel, inclusive a instalação pelo `npx` (o npm baixa partes nativas que o programa não usa, e não se sabe se a instalação passa nesses Macs).
 - Se o Antigravity, o Cursor e o Codex de fato carregam a configuração escrita pelo instalador.
 - Quanto demora a primeira execução pelo `npx` (ele baixa e prepara o projeto) e a abertura do servidor nos aplicativos depois disso.
@@ -61,7 +61,7 @@ Usando, você assume esse risco.
 - Um computador com Windows, macOS ou Linux.
 - Um destes caminhos:
   - **Claude Desktop** (Windows ou macOS): não precisa instalar mais nada.
-  - **Os outros aplicativos** (Claude Code, Cursor, Codex, Antigravity, ou o Claude Desktop sem a extensão): precisa do **Node.js 22.13 ou mais novo** e do **Git**. Veja [como instalar o Node](#como-instalar-o-node) e [como instalar o Git](#como-instalar-o-git).
+  - **Os outros aplicativos** (Claude Code, Cursor, Codex, Antigravity, ou o Claude Desktop sem a extensão): precisa do **Node.js 22.16 ou mais novo** (no Node 23 não funciona; use o 24 ou mais novo) e do **Git**. Veja [como instalar o Node](#como-instalar-o-node) e [como instalar o Git](#como-instalar-o-git).
 - O celular com o WhatsApp, à mão, para conectar.
 - Internet. Na primeira transcrição de áudio, o programa baixa um modelo de cerca de 80 MB.
 
@@ -93,7 +93,7 @@ Vale para Claude Code, Cursor, Codex e Antigravity. Vale também para o Claude D
 1. Entre em <https://nodejs.org/pt-br/download>.
 2. Baixe a versão **LTS** para o seu sistema e instale como qualquer programa (avançar, avançar, concluir).
 3. Feche e abra de novo o terminal (veja abaixo).
-4. Para conferir, digite `node --version` e aperte Enter. Deve aparecer `v22.13.0` ou um número maior.
+4. Para conferir, digite `node --version` e aperte Enter. Deve aparecer `v24` ou mais (ou `v22.16.0` ou mais, no Node 22). O Node 23 não serve.
 
 ### Como instalar o Git
 
@@ -422,7 +422,7 @@ Na primeira conexão o histórico chega aos poucos; pergunte "meu WhatsApp está
 **Parou de funcionar.**
 Pergunte "meu WhatsApp está conectado?" ou rode `npx -y github:fabioff30/mcp-whatsapp-local status`. Se estiver desconectado, conecte de novo.
 
-**"Este programa precisa do Node.js 22.13 ou mais novo, e o seu é o ..."**
+**"Este programa precisa do Node.js 22 (versão 22.16 ou mais nova) ou do 24 em diante, e o seu é o ..."**
 Instale a versão LTS do Node (veja [Como instalar o Node](#como-instalar-o-node)), feche e abra o terminal e rode o comando de novo.
 
 **"spawn git ENOENT", "'git' não é reconhecido como um comando" ou "xcrun: error: invalid active developer path".**
@@ -441,7 +441,7 @@ O arquivo de configuração do aplicativo tem um erro de digitação. Corrija o 
 Feche o aplicativo por completo e abra de novo. Confira se a configuração está no arquivo certo (veja a [configuração manual](#configuração-manual)). Na primeira vez, o `npx` pode demorar para baixar e preparar o programa; espere um pouco e abra o aplicativo de novo.
 
 **A extensão não instala ou não liga no Claude Desktop.**
-Pode ser que o Node que vem dentro do Claude Desktop seja antigo demais (isso ainda não foi verificado). Instale o Node 22.13 ou mais novo e use o caminho do `instalar`, que configura o Claude Desktop pelo `npx`. Conte numa issue o que aconteceu.
+Pode ser que o Node que vem dentro do Claude Desktop seja antigo demais (isso ainda não foi verificado). Instale o Node LTS (24 ou mais novo) e use o caminho do `instalar`, que configura o Claude Desktop pelo `npx`. Conte numa issue o que aconteceu.
 
 **As ferramentas aparecem duas vezes no Claude Desktop.**
 Isso acontece se você instalou a extensão e também rodou o `instalar`. Fique com um só: desative a extensão, ou tire o bloco `"whatsapp"` do `claude_desktop_config.json`.
@@ -482,7 +482,7 @@ Obrigado por testar! Use um **número de teste**, não o seu número principal (
 
 ## Desenvolvimento
 
-Precisa do Node 22.13 ou mais novo e do Git.
+Precisa do Node 22.16 ou mais novo (ou do 24 em diante; o 23 não serve) e do Git.
 
 ```
 npm install

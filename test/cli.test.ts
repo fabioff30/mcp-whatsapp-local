@@ -41,11 +41,11 @@ afterEach(() => {
 });
 
 describe('versão do Node', () => {
-  it('exige 22.13 ou mais novo', () => {
-    for (const v of ['22.13.0', '22.13.1', '22.20.0', '23.0.0', '24.11.1', '26.13.1', '100.0.0']) {
+  it('exige 22.16 ou mais novo no Node 22, ou o 24 em diante (antes disso o node:sqlite não tem a busca FTS5)', () => {
+    for (const v of ['22.16.0', '22.16.1', '22.20.0', '24.0.0', '24.11.1', '26.13.1', '100.0.0']) {
       expect(versaoSuportada(v), v).toBe(true);
     }
-    for (const v of ['22.12.9', '22.0.0', '21.99.0', '20.18.1', '18.20.4', '', 'abc']) {
+    for (const v of ['22.15.9', '22.13.0', '22.0.0', '23.0.0', '23.11.1', '21.99.0', '20.18.1', '18.20.4', '', 'abc']) {
       expect(versaoSuportada(v), v).toBe(false);
     }
   });
@@ -53,7 +53,8 @@ describe('versão do Node', () => {
   it('mensagem em português com o link de download', () => {
     const m = mensagemNodeAntigo('20.18.1');
     expect(m).toContain('20.18.1');
-    expect(m).toContain('22.13');
+    expect(m).toContain('22.16');
+    expect(m).toContain('24');
     expect(m).toContain('https://nodejs.org/pt-br/download');
   });
 });

@@ -51,6 +51,6 @@
   ],
   "compatibility": {
     "platforms": ["darwin", "win32", "linux"],
-    "runtimes": { "node": ">=22.13.0" }
+    "runtimes": { "node": ">=22.16.0 <23.0.0 || >=24.0.0" }
   }
 }

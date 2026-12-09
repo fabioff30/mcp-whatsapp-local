@@ -15,8 +15,9 @@ describe('manifest.json (.mcpb)', () => {
     expect(manifesto.tools.map((t: { name: string }) => t.name).sort()).toEqual(FERRAMENTAS.map((f) => f.nome).sort());
     expect(manifesto.tools).toHaveLength(11);
   });
-  it('exige Node >=22.13.0', () => {
-    expect(manifesto.compatibility.runtimes.node).toBe('>=22.13.0');
+  it('exige Node 22.16+ ou 24+ (FTS5 no node:sqlite)', () => {
+    expect(manifesto.compatibility.runtimes.node).toBe('>=22.16.0 <23.0.0 || >=24.0.0');
+    expect(manifesto.compatibility.runtimes.node.replace(/\.0/g, '')).toBe(pacote.engines.node);
   });
   it('inicia dist/cli.js e repassa a configuração pelas variáveis que o programa lê', () => {
     expect(manifesto.server).toMatchObject({ type: 'node', entry_point: 'dist/cli.js' });
