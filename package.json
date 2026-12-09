@@ -19,6 +19,7 @@
     "@huggingface/transformers": "^4.3.2",
     "baileys": "^7.2.0",
     "ogg-opus-decoder": "^1.7.5",
+    "pino": "^10.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
