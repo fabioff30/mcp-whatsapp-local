@@ -302,13 +302,33 @@ describe('servidor', () => {
       { ...falha(new ErroWhatsapp('em_uso', 'Tente de novo em instantes.')), nome: 'whatsapp' },
       { ...falha(new Error('segredo: 5584900000001')), nome: 'outro' },
     ];
-    const { chamar } = await conectar(deps(armazemSemeado()), ferramentas);
+    const registrados: string[] = [];
+    const { chamar } = await conectar(deps(armazemSemeado()), ferramentas, (t) => void registrados.push(t));
     expect(await chamar('entrada')).toMatchObject({ erro: true, texto: 'Use AAAA-MM-DD.' });
     expect(await chamar('whatsapp')).toMatchObject({ erro: true, texto: 'Tente de novo em instantes.' });
     expect(await chamar('outro')).toMatchObject({
       erro: true,
       texto: 'Erro inesperado. Tente de novo; se continuar, veja a seção "Problemas" do README.',
     });
+    // Só o erro inesperado vai para o log, e só com o nome/código: nunca a mensagem (pode ter número).
+    expect(registrados).toEqual(['erro inesperado na ferramenta outro: Error']);
+  });
+
+  it('log do erro inesperado usa o código quando existe e não leva a mensagem', async () => {
+    const comCodigo = Object.assign(new Error('falhou em /pasta/5584900000001'), { code: 'ERR_SQLITE_ERROR' });
+    const naoErro = { mensagem: 'segredo' };
+    const registrados: string[] = [];
+    const ferramentas = [
+      { ...falha(comCodigo), nome: 'banco' },
+      { ...falha(naoErro), nome: 'objeto' },
+    ];
+    const { chamar } = await conectar(deps(armazemSemeado()), ferramentas, (t) => void registrados.push(t));
+    await chamar('banco');
+    await chamar('objeto');
+    expect(registrados).toEqual([
+      'erro inesperado na ferramenta banco: Error (ERR_SQLITE_ERROR)',
+      'erro inesperado na ferramenta objeto: object',
+    ]);
   });
 
   it('RespostaComImagem vira texto JSON mais imagem PNG em base64', async () => {

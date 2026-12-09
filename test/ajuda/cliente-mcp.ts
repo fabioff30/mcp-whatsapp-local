@@ -1,12 +1,12 @@
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import type { Deps, Ferramenta } from '../../src/ferramentas/base.js';
-import { criarServidor } from '../../src/servidor.js';
+import { criarServidor, type RegistrarErro } from '../../src/servidor.js';
 
 /** Conecta um cliente MCP real ao servidor, em memória. */
-export async function conectar(d: Deps, ferramentas?: Ferramenta<any>[]) {
+export async function conectar(d: Deps, ferramentas?: Ferramenta<any>[], registrarErro?: RegistrarErro) {
   const [ladoCliente, ladoServidor] = InMemoryTransport.createLinkedPair();
-  const servidor = criarServidor(d, ferramentas);
+  const servidor = criarServidor(d, ferramentas, registrarErro);
   await servidor.connect(ladoServidor);
   const cliente = new Client({ name: 'teste', version: '1.0.0' });
   await cliente.connect(ladoCliente);

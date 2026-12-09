@@ -20,6 +20,10 @@ describe('pastaDeDados', () => {
   });
   it('MCP_WHATSAPP_PASTA sobrescreve', () => {
     expect(pastaDeDados({ MCP_WHATSAPP_PASTA: '/p' }, 'darwin', '/Users/a')).toBe('/p');
+    // Vazia (por exemplo, um campo opcional não preenchido na config do cliente) vale como ausente.
+    expect(pastaDeDados({ MCP_WHATSAPP_PASTA: '' }, 'darwin', '/Users/a')).toBe(
+      '/Users/a/Library/Application Support/mcp-whatsapp-local',
+    );
   });
 });
 
