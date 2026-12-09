@@ -51,9 +51,22 @@ export function montarDeps(env: NodeJS.ProcessEnv = process.env): { deps: Deps; 
     iniciarPareamentoQr: () => c().iniciarPareamentoQr(),
     async desconectar(apagarDados) {
       const p = partes();
-      await p.conexao.desconectar(apagarDados);
-      // banco fechado e apagado: o próximo uso abre tudo de novo
-      if (apagarDados && atual === p) atual = null;
+      try {
+        await p.conexao.desconectar(apagarDados);
+      } finally {
+        // Banco fechado (e apagado): o próximo uso abre tudo de novo. Vale também quando apagar os
+        // arquivos falha depois de o banco já estar fechado (EBUSY/EPERM no Windows, com outro app
+        // usando o dados.db); senão as ferramentas ficariam presas num banco fechado até reiniciar.
+        if (apagarDados && atual === p) {
+          atual = null;
+          await p.conexao.fechar().catch(() => {});
+          try {
+            p.db.close();
+          } catch {
+            // já fechado
+          }
+        }
+      }
     },
     fechar: async () => {
       await atual?.conexao.fechar();

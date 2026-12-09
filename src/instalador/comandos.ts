@@ -10,6 +10,7 @@ import { abrirNavegador } from '../pareamento/navegador.js';
 import { iniciarPaginaQr } from '../pareamento/pagina.js';
 import { iniciarStdio } from '../servidor.js';
 import { ErroWhatsapp, type Conexao } from '../whatsapp/tipos.js';
+import { Trava } from '../whatsapp/trava.js';
 import { detectarClientes, entradaDaPlataforma, ErroConfiguracao, instalarEm, removerDe, temComando } from './clientes.js';
 
 const COMANDO = 'npx -y github:fabioff30/mcp-whatsapp-local';
@@ -397,6 +398,8 @@ async function status(s: Sessao): Promise<number> {
   return 0;
 }
 
+const LEMBRETE_CELULAR = 'Se este computador ainda aparecer no celular em Aparelhos conectados, toque nele e escolha Desconectar.';
+
 async function sair(s: Sessao): Promise<number> {
   const { conexao } = s.deps();
   const { estado } = conexao.estado();
@@ -413,7 +416,7 @@ async function sair(s: Sessao): Promise<number> {
       : 'Pronto: este computador foi desconectado do seu WhatsApp. O histórico guardado continua aqui.',
   );
   if (estado !== 'nao_conectado') {
-    out('Se ele ainda aparecer no celular em Aparelhos conectados, toque nele e escolha Desconectar.');
+    out(LEMBRETE_CELULAR);
   }
   return 0;
 }
@@ -439,16 +442,25 @@ async function desinstalar(s: Sessao): Promise<number> {
     );
     if (apagar) {
       out('Desconectando e apagando... (pode levar alguns segundos)');
+      const trava = new Trava(path.join(pasta, 'trava'));
+      // Se outro app segura a trava (e não a solta durante a espera), o logout não acontece.
+      let outroApp = trava.emUsoPorOutro();
       await s.deps().conexao.desconectar(true);
       await s.encerrar();
-      // Só o que é nosso; a pasta sai se ficar vazia (MCP_WHATSAPP_PASTA pode apontar para uma pasta com outras coisas).
-      rmSync(path.join(pasta, 'trava'), { force: true });
+      outroApp ||= trava.emUsoPorOutro();
+      // Só o que é nosso, e a trava só se ninguém vivo a segura; a pasta sai se ficar vazia
+      // (MCP_WHATSAPP_PASTA pode apontar para uma pasta com outras coisas).
+      if (!trava.emUsoPorOutro()) rmSync(path.join(pasta, 'trava'), { force: true });
       try {
         rmdirSync(pasta);
       } catch {
-        // sobrou algo que não é nosso
+        // sobrou algo
       }
       out('Dados apagados.');
+      if (outroApp) {
+        out('Outro aplicativo (Claude, Cursor...) estava usando o WhatsApp, então não deu para desconectar pelo WhatsApp. Feche os outros aplicativos.');
+        out(LEMBRETE_CELULAR);
+      }
     } else {
       out(`Os dados ficaram em ${pasta}. Para apagá-los depois, rode este comando de novo.`);
     }

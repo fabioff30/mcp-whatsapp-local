@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,17 +89,70 @@ describe('cli', () => {
     expect(existsSync(path.join(pasta, 'trava'))).toBe(false);
   });
 
+  /** Roda um comando com HOME falso (e PATH vazio: sem `claude`) e a pasta de dados de teste. */
+  const rodarComHome = (home: string, args: string[], entrada: string) =>
+    spawnSync(process.execPath, [CLI, ...args], {
+      env: { ...ambiente(), HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData'), PATH: '' },
+      input: entrada,
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+
+  it('instalar sem aplicativos compatíveis só orienta', () => {
+    const home = path.join(pasta, 'home');
+    const r = rodarComHome(home, ['instalar'], 'n\n');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('Não encontrei');
+    expect(existsSync(home)).toBe(false);
+  });
+
   it('instalar respondido com "não" não mexe em nada', () => {
     const home = path.join(pasta, 'home');
-    const r = spawnSync(process.execPath, [CLI, 'instalar'], {
-      env: { ...ambiente(), HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData'), PATH: '' },
-      input: 'n\n',
+    const cursor = path.join(home, '.cursor');
+    mkdirSync(cursor, { recursive: true });
+    const antes = '{"mcpServers":{"outro":{"command":"x","args":[]}}}';
+    writeFileSync(path.join(cursor, 'mcp.json'), antes);
+
+    const r = rodarComHome(home, ['instalar'], 'n\n');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('Cursor');
+    expect(r.stdout).toContain('Configurar nestes aplicativos? (s/N)');
+    expect(r.stdout).toContain('Tudo bem, não mudei nada.');
+    expect(readFileSync(path.join(cursor, 'mcp.json'), 'utf8')).toBe(antes);
+    expect(readdirSync(cursor)).toEqual(['mcp.json']); // sem backup
+    expect(readdirSync(pasta).sort()).toEqual(['home']); // nem a pasta de dados foi aberta
+  });
+
+  it('desinstalar não apaga a trava de outro app vivo e manda fechar os outros apps', () => {
+    const home = path.join(pasta, 'home');
+    mkdirSync(home);
+    // Outro processo vivo (este, o do teste) com a trava recém-renovada.
+    writeFileSync(path.join(pasta, 'trava'), JSON.stringify({ pid: process.pid, batida: Date.now() }));
+    writeFileSync(path.join(pasta, 'qr.png'), 'x');
+
+    const r = rodarComHome(home, ['desinstalar'], 's\n');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('Dados apagados.');
+    expect(r.stdout).toContain('Feche os outros aplicativos.');
+    expect(r.stdout).toContain('Se este computador ainda aparecer no celular em Aparelhos conectados');
+    expect(readdirSync(pasta).sort()).toEqual(['home', 'trava']);
+  });
+
+  it('desinstalar sem outro app apaga a pasta de dados inteira', () => {
+    const dados = path.join(pasta, 'dados');
+    mkdirSync(dados);
+    writeFileSync(path.join(dados, 'qr.png'), 'x');
+    const home = path.join(pasta, 'home');
+    mkdirSync(home);
+    const r = spawnSync(process.execPath, [CLI, 'desinstalar'], {
+      env: { ...ambiente(), MCP_WHATSAPP_PASTA: dados, HOME: home, USERPROFILE: home, PATH: '' },
+      input: 's\n',
       encoding: 'utf8',
       timeout: 30_000,
     });
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain('Não encontrei');
-    expect(existsSync(home)).toBe(false);
+    expect(r.stdout).not.toContain('Feche os outros aplicativos.');
+    expect(existsSync(dados)).toBe(false);
   });
 
   it('cli sem argumentos responde initialize e tools/list via stdio', async () => {

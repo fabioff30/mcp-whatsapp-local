@@ -108,6 +108,11 @@ export class Trava {
     return this.ler()?.pid === this.pid;
   }
 
+  /** Outro processo vivo segura a trava agora (uma trava velha ou ausente não conta). */
+  emUsoPorOutro(): boolean {
+    return this.seguraViva() && !this.dona();
+  }
+
   private velha(c: Conteudo): boolean {
     return this.agora() - c.batida > this.vidaMs || !this.vivo(c.pid);
   }

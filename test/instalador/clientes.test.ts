@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -69,6 +69,13 @@ describe('mesclarJson', () => {
     });
   });
 
+  it('tira o BOM do começo (Bloco de Notas do Windows) e grava sem ele', () => {
+    const r = mesclarJson('\uFEFF{"tema":"escuro"}', 'whatsapp', ENTRADA_PADRAO);
+    expect(r.startsWith('{')).toBe(true);
+    expect(JSON.parse(r)).toEqual({ tema: 'escuro', mcpServers: { whatsapp: ENTRADA_PADRAO } });
+    expect(JSON.parse(mesclarJson('\uFEFF', 'whatsapp', ENTRADA_PADRAO))).toEqual({ mcpServers: { whatsapp: ENTRADA_PADRAO } });
+  });
+
   it('JSON inválido ou que não é um objeto lança erro', () => {
     for (const ruim of ['{', '[]', '"texto"', '{"mcpServers": []}', '{"mcpServers": 3}']) {
       expect(() => mesclarJson(ruim, 'whatsapp', ENTRADA_PADRAO), ruim).toThrow();
@@ -137,6 +144,27 @@ describe('mesclarToml', () => {
     expect(mesclarToml(antes, ENTRADA_PADRAO)).toBe(['[outra]', 'x = 1', '', BLOCO].join('\n'));
   });
 
+  it('recusa o whatsapp definido como tabela em linha ou com chaves com ponto (evita chave duplicada)', () => {
+    const formas = [
+      '[mcp_servers]\nwhatsapp = { command = "npx", args = [] }\n',
+      '[mcp_servers]\n"whatsapp" = { command = "npx" }\n',
+      '[mcp_servers]\nwhatsapp.command = "npx"\n',
+      'mcp_servers.whatsapp.command = "npx"\n',
+      '[mcp_servers.outro]\ncommand = "a"\n[mcp_servers]\nwhatsapp.args = []\n',
+    ];
+    for (const f of formas) expect(() => mesclarToml(f, ENTRADA_PADRAO), f).toThrow(/não sei editar/);
+    // Parecidos, mas não são o whatsapp: seguem normais.
+    const ok = '[mcp_servers]\nwhatsapp_extra = { command = "a" }\n[mcp_servers.outro]\nwhatsapp = 1\n';
+    expect(mesclarToml(ok, ENTRADA_PADRAO)).toBe(`${ok}\n${BLOCO}`);
+  });
+
+  it('mantém as quebras de linha CRLF do arquivo', () => {
+    const antes = 'model = "x"\r\n\r\n[mcp_servers.whatsapp]\r\ncommand = "velho"\r\n\r\n[perfil]\r\nnome = "a"\r\n';
+    expect(mesclarToml(antes, ENTRADA_PADRAO)).toBe(
+      `model = "x"\r\n\r\n[perfil]\r\nnome = "a"\r\n\r\n${BLOCO.replaceAll('\n', '\r\n')}`,
+    );
+  });
+
   it('usa a entrada recebida (Windows)', () => {
     expect(mesclarToml(null, entradaDaPlataforma('win32'))).toBe(
       '[mcp_servers.whatsapp]\ncommand = "cmd"\nargs = ["/c", "npx", "-y", "github:fabioff30/mcp-whatsapp-local"]\n',
@@ -150,7 +178,7 @@ describe('detectarClientes', () => {
     desktopLinux: ['.config', 'Claude'],
     cursor: ['.cursor'],
     codex: ['.codex'],
-    antigravity: ['.gemini', 'config'],
+    antigravity: ['.gemini', 'antigravity'],
   };
   const criar = (...partes: string[]) => mkdirSync(path.join(home, ...partes), { recursive: true });
 
@@ -167,7 +195,7 @@ describe('detectarClientes', () => {
       { id: 'claude-desktop', nome: 'Claude Desktop', arquivo: path.join(home, ...pastas.desktopMac, 'claude_desktop_config.json') },
       { id: 'cursor', nome: 'Cursor', arquivo: path.join(home, '.cursor', 'mcp.json') },
       { id: 'codex', nome: 'Codex', arquivo: path.join(home, '.codex', 'config.toml') },
-      { id: 'antigravity', nome: 'Antigravity', arquivo: path.join(home, '.gemini', 'config', 'mcp_config.json') },
+      { id: 'antigravity', nome: 'Antigravity', arquivo: path.join(home, '.gemini', 'antigravity', 'mcp_config.json') },
     ]);
 
     // No Linux, a pasta do Claude Desktop é outra (ainda não existe).
@@ -239,6 +267,55 @@ describe('instalarEm e removerDe', () => {
     expect(() => instalarEm('claude-desktop', invalido, ENTRADA_PADRAO)).toThrow(/não é um JSON válido/);
     expect(readFileSync(invalido, 'utf8')).toBe('{ "mcpServers": ');
     expect(backups(home, 'invalido.json')).toEqual([]);
+  });
+
+  it('um backup nunca apaga outro', () => {
+    const arquivo = path.join(home, 'mcp.json');
+    writeFileSync(arquivo, '{"a":1}');
+    instalarEm('cursor', arquivo, ENTRADA_PADRAO);
+    writeFileSync(arquivo, '{"a":2}');
+    instalarEm('cursor', arquivo, ENTRADA_PADRAO);
+    writeFileSync(arquivo, '{"a":3}');
+    instalarEm('cursor', arquivo, ENTRADA_PADRAO);
+    const copias = backups(home, 'mcp.json');
+    expect(copias).toHaveLength(3);
+    expect(copias.map((f) => JSON.parse(readFileSync(path.join(home, f), 'utf8')).a).sort()).toEqual([1, 2, 3]);
+  });
+
+  it('config que é um link simbólico: o link fica e o arquivo apontado é atualizado', () => {
+    const real = path.join(home, 'real', 'mcp_config.json');
+    mkdirSync(path.dirname(real));
+    writeFileSync(real, ''); // o Antigravity cria o arquivo vazio
+    const pasta = path.join(home, '.gemini', 'antigravity');
+    mkdirSync(pasta, { recursive: true });
+    const link = path.join(pasta, 'mcp_config.json');
+    symlinkSync(real, link);
+
+    const [cliente] = detectarClientes({ home, plataforma: 'darwin', env: {}, temComando: () => false });
+    expect(cliente).toEqual({ id: 'antigravity', nome: 'Antigravity', arquivo: link });
+    instalarEm('antigravity', link, ENTRADA_PADRAO);
+
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(link)).toBe(real);
+    expect(JSON.parse(readFileSync(real, 'utf8'))).toEqual({ mcpServers: { whatsapp: ENTRADA_PADRAO } });
+    // o backup é uma cópia comum do conteúdo de antes
+    const [bak] = backups(pasta, 'mcp_config.json');
+    expect(lstatSync(path.join(pasta, bak!)).isSymbolicLink()).toBe(false);
+    expect(readFileSync(path.join(pasta, bak!), 'utf8')).toBe('');
+
+    removerDe('antigravity', link);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(readFileSync(real, 'utf8'))).toEqual({ mcpServers: {} });
+  });
+
+  it('Codex com o whatsapp num formato que não sei editar: avisa e não mexe', () => {
+    const arquivo = path.join(home, 'config.toml');
+    const antes = '[mcp_servers]\nwhatsapp = { command = "npx" }\n';
+    writeFileSync(arquivo, antes);
+    expect(() => instalarEm('codex', arquivo, ENTRADA_PADRAO)).toThrow(/Codex: o arquivo .* não sei editar.*não mexi nele/);
+    expect(() => removerDe('codex', arquivo)).toThrow(/não sei editar/);
+    expect(readFileSync(arquivo, 'utf8')).toBe(antes);
+    expect(backups(home, 'config.toml')).toEqual([]);
   });
 
   it('Codex grava o TOML com backup', () => {

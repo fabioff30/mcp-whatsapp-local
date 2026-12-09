@@ -61,7 +61,7 @@ export function detectarClientes(o: OpcoesDeteccao): { id: IdCliente; nome: stri
     ['claude-code', null],
     ['cursor', path.join(o.home, '.cursor', 'mcp.json')],
     ['codex', path.join(o.env.CODEX_HOME || path.join(o.home, '.codex'), 'config.toml')],
-    ['antigravity', path.join(o.home, '.gemini', 'config', 'mcp_config.json')],
+    ['antigravity', path.join(o.home, '.gemini', 'antigravity', 'mcp_config.json')],
   ];
   const achados: { id: IdCliente; nome: string; arquivo: string | null }[] = [];
   for (const [id, arquivo] of candidatos) {
@@ -101,10 +101,12 @@ const ehObjeto = (v: unknown): v is Objeto => typeof v === 'object' && v !== nul
 
 /** Lê a configuração JSON; vazio vale como `{}`. Lança se não der para mexer com segurança. */
 function lerJson(conteudo: string | null): Objeto {
-  if (conteudo === null || conteudo.trim() === '') return {};
+  // O Bloco de Notas do Windows põe um BOM no começo; o JSON.parse não aceita e o arquivo novo sai sem ele.
+  const texto = conteudo?.replace(/^\uFEFF/, '') ?? '';
+  if (texto.trim() === '') return {};
   let dados: unknown;
   try {
-    dados = JSON.parse(conteudo);
+    dados = JSON.parse(texto);
   } catch {
     throw new ErroConfiguracao('não é um JSON válido');
   }
@@ -150,34 +152,56 @@ function secaoDoCabecalho(linha: string): string | null {
     .join('.');
 }
 
-/** Tira `[mcp_servers.whatsapp]` e as subseções dele (`[mcp_servers.whatsapp.env]`...). */
-function removerToml(conteudo: string): { resto: string; achou: boolean } {
+const CHAVE_TOML = /^\s*((?:[A-Za-z0-9_-]+|"[^"]*"|'[^']*')(?:\s*\.\s*(?:[A-Za-z0-9_-]+|"[^"]*"|'[^']*'))*)\s*=/;
+const normalizar = (nome: string) =>
+  nome
+    .split('.')
+    .map((p) => p.trim().replace(/^["']|["']$/g, ''))
+    .join('.');
+const ehDoWhatsapp = (nome: string) => nome === SECAO || nome.startsWith(`${SECAO}.`);
+
+/**
+ * Tira `[mcp_servers.whatsapp]` e as subseções dele (`[mcp_servers.whatsapp.env]`...). Se o servidor
+ * estiver definido de outro jeito (tabela em linha em `[mcp_servers]` ou chaves com ponto), recusa:
+ * acrescentar a seção criaria uma chave duplicada e o Codex não abriria mais o arquivo.
+ * Mantém a quebra de linha do arquivo (CRLF ou LF).
+ */
+function removerToml(conteudo: string): { resto: string; achou: boolean; eol: string } {
+  const eol = conteudo.includes('\r\n') ? '\r\n' : '\n';
   const manter: string[] = [];
+  let secaoAtual = '';
   let removendo = false;
   let achou = false;
   for (const linha of conteudo.split(/\r?\n/)) {
     const secao = secaoDoCabecalho(linha);
     if (secao !== null) {
-      removendo = secao === SECAO || secao.startsWith(`${SECAO}.`);
+      secaoAtual = secao;
+      removendo = ehDoWhatsapp(secao);
       achou ||= removendo;
+    } else if (!removendo) {
+      const m = CHAVE_TOML.exec(linha);
+      const chave = m ? normalizar(m[1]!) : null;
+      if (chave !== null && ehDoWhatsapp(secaoAtual ? `${secaoAtual}.${chave}` : chave)) {
+        throw new ErroConfiguracao('define o servidor "whatsapp" de um jeito que não sei editar (tabela em linha ou chaves com ponto)');
+      }
     }
     if (!removendo) manter.push(linha);
   }
-  return { resto: manter.join('\n').trimEnd(), achou };
+  return { resto: manter.join(eol).trimEnd(), achou, eol };
 }
 
 const tomlString = (s: string) => JSON.stringify(s);
 
 /** Substitui (ou insere no fim) a seção `[mcp_servers.whatsapp]`, sem tocar nas outras. */
 export function mesclarToml(conteudo: string | null, e: EntradaServidor): string {
-  const { resto } = removerToml(conteudo ?? '');
+  const { resto, eol } = removerToml(conteudo ?? '');
   const bloco = [
     `[${SECAO}]`,
     `command = ${tomlString(e.command)}`,
     `args = [${e.args.map(tomlString).join(', ')}]`,
     '',
-  ].join('\n');
-  return resto ? `${resto}\n\n${bloco}` : bloco;
+  ].join(eol);
+  return resto ? `${resto}${eol}${eol}${bloco}` : bloco;
 }
 
 // ---------- instalar e remover ----------
@@ -187,9 +211,28 @@ const carimbo = (d = new Date()) => {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 };
 
-/** Grava o arquivo novo, copiando antes o atual (se houver) para `<arquivo>.bak-AAAAMMDDhhmmss`. */
+/**
+ * Copia o arquivo atual para `<arquivo>.bak-AAAAMMDDhhmmss` (ou `...-1`, `-2`... se já existir uma
+ * cópia com o mesmo carimbo): uma cópia nunca apaga outra.
+ */
+function fazerBackup(arquivo: string): void {
+  const base = `${arquivo}.bak-${carimbo()}`;
+  for (let i = 0; ; i++) {
+    try {
+      copyFileSync(arquivo, i === 0 ? base : `${base}-${i}`, constants.COPYFILE_EXCL);
+      return;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    }
+  }
+}
+
+/**
+ * Grava o arquivo novo, com backup do atual (se houver). Se o arquivo for um link simbólico, o link
+ * fica e quem muda é o arquivo para onde ele aponta (copyFileSync e writeFileSync seguem o link).
+ */
 function gravarComBackup(arquivo: string, novo: string): void {
-  if (existsSync(arquivo)) copyFileSync(arquivo, `${arquivo}.bak-${carimbo()}`);
+  if (existsSync(arquivo)) fazerBackup(arquivo);
   writeFileSync(arquivo, novo);
 }
 
@@ -261,8 +304,8 @@ export function removerDe(id: IdCliente, arquivo: string | null, exec: Executar 
     const atual = lerSeExistir(alvo);
     if (atual === null) return;
     if (id === 'codex') {
-      const { resto, achou } = removerToml(atual);
-      if (achou) gravarComBackup(alvo, resto ? `${resto}\n` : '');
+      const { resto, achou, eol } = removerToml(atual);
+      if (achou) gravarComBackup(alvo, resto ? `${resto}${eol}` : '');
       return;
     }
     const novo = removerJson(atual, CHAVE);

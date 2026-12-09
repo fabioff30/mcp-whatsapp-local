@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -52,6 +52,29 @@ describe('montarDeps', () => {
     expect((await chamar('listar_conversas')).erro).toBe(true); // não conectado, mas sem banco fechado
     expect((await chamar('listar_conversas')).texto).toMatch(/não está conectado/);
   });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'se apagar os arquivos falha depois de fechar o banco, o próximo uso reabre em vez de ficar preso no banco fechado',
+    async () => {
+      const m = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
+      fechar = m.fechar;
+      const { chamar } = await conectar(m.deps, undefined, () => {});
+      // Pasta sem escrita: a conexão fecha o banco e o rmSync do dados.db falha (como o EBUSY do Windows).
+      chmodSync(pasta, 0o500);
+      try {
+        const r = await chamar('desconectar_whatsapp', { apagar_dados: true });
+        expect(r.erro).toBe(true);
+      } finally {
+        chmodSync(pasta, 0o700);
+      }
+      expect(existsSync(path.join(pasta, 'dados.db'))).toBe(true); // não deu para apagar
+
+      const s = await chamar('status_whatsapp');
+      expect(s.erro).toBe(false);
+      expect(s.json.estado).toBe('nao_conectado');
+      expect((await chamar('listar_conversas')).texto).toMatch(/não está conectado/);
+    },
+  );
 
   it('fechar é idempotente e solta o banco', async () => {
     const m = montarDeps({ MCP_WHATSAPP_PASTA: pasta });

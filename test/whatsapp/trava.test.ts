@@ -33,6 +33,18 @@ describe('Trava', () => {
     if (process.platform !== 'win32') expect(statSync(caminho).mode & 0o777).toBe(0o600);
   });
 
+  it('emUsoPorOutro: só com outro processo vivo segurando', () => {
+    let vivo = true;
+    const a = new Trava(caminho, { pid: 1, vivo: () => vivo });
+    const b = new Trava(caminho, { pid: 2, vivo: () => vivo });
+    expect(b.emUsoPorOutro()).toBe(false); // sem trava
+    a.tentar();
+    expect(a.emUsoPorOutro()).toBe(false); // a própria
+    expect(b.emUsoPorOutro()).toBe(true);
+    vivo = false;
+    expect(b.emUsoPorOutro()).toBe(false); // dono morreu: trava velha
+  });
+
   it('liberar deixa o segundo pegar', () => {
     const a = new Trava(caminho, { pid: 1, vivo: vivos });
     const b = new Trava(caminho, { pid: 2, vivo: vivos });
