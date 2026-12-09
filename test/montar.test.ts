@@ -1,9 +1,14 @@
-import { chmodSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import type { Armazem } from '../src/armazem/armazem.js';
+import { definir } from '../src/ferramentas/base.js';
+import { FERRAMENTAS } from '../src/ferramentas/index.js';
 import { montarDeps } from '../src/montar.js';
 import { conectar } from './ajuda/cliente-mcp.js';
+import { socketFalso } from './ajuda/socket-falso.js';
 
 let pasta: string;
 let fechar: (() => Promise<void>) | null;
@@ -104,6 +109,109 @@ describe('montarDeps', () => {
 
     await expect(a.deps.conexao.desconectar(true)).rejects.toThrow(/não consegui apagar os dados guardados/);
   });
+
+  it('desconectar recusado porque outro app usa o WhatsApp (em_uso) não fecha nem troca o banco', async () => {
+    const m = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
+    fechar = m.fechar;
+    const armazemAntes = m.deps.armazem;
+    armazemAntes.gravarEstado('marca', 'antes');
+    // Outro processo vivo (o pai deste) segura a trava, como um app pareando ou com o socket aberto.
+    writeFileSync(path.join(pasta, 'trava'), JSON.stringify({ pid: process.ppid, batida: Date.now() }));
+
+    await expect(m.deps.conexao.desconectar(true)).rejects.toMatchObject({ codigo: 'em_uso' });
+
+    expect(m.deps.armazem).toBe(armazemAntes); // mesmas partes
+    expect(() => armazemAntes.gravarEstado('marca', 'depois')).not.toThrow(); // banco ainda aberto
+    expect(armazemAntes.lerEstado('marca')).toBe('depois');
+    expect(existsSync(path.join(pasta, 'dados.db'))).toBe(true);
+  });
+
+  // No Windows não dá para apagar um arquivo aberto por outro processo, então o cenário abaixo não acontece lá.
+  it.skipIf(process.platform === 'win32')(
+    'chamada em curso quando outro app apaga os dados: termina no banco velho, e a próxima já usa o novo',
+    async () => {
+      let soltar!: () => void;
+      const portao = new Promise<void>((r) => (soltar = r));
+      let daChamada: Armazem | null = null;
+      const lenta = definir({
+        nome: 'lenta',
+        descricao: 'segura a chamada até o teste soltar',
+        schema: z.object({}),
+        anotacoes: { readOnlyHint: true },
+        async executar(_a, d) {
+          const armazem = d.armazem;
+          daChamada = armazem;
+          await portao;
+          return { marca: armazem.lerEstado('marca') };
+        },
+      });
+      const a = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
+      const b = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
+      fechar = async () => { await a.fechar(); await b.fechar(); };
+      b.deps.armazem.gravarEstado('marca', 'antiga');
+      const { chamar } = await conectar(b.deps, [lenta, ...FERRAMENTAS], () => {});
+
+      const emCurso = chamar('lenta');
+      await vi.waitFor(() => expect(daChamada).not.toBeNull());
+      expect(await a.deps.conexao.desconectar(true)).toEqual({ saiuDoCelular: true }); // A apaga os dados
+
+      // Chamada nova: banco novo na hora, sem esperar a que está em curso.
+      const s = await chamar('status_whatsapp');
+      expect(s).toMatchObject({ erro: false, json: { estado: 'nao_conectado' } });
+      expect(b.deps.armazem).not.toBe(daChamada);
+      expect(b.deps.armazem.lerEstado('marca')).toBeNull();
+
+      // A chamada em curso termina no banco velho, que só então é fechado.
+      soltar();
+      expect(await emCurso).toMatchObject({ erro: false, json: { marca: 'antiga' } });
+      expect(() => daChamada!.lerEstado('marca')).toThrow(/not open/);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'outro app apagou a pasta inteira (desinstalar): só leitura responde "não conectado" sem recriar nada; conectar recria',
+    async () => {
+      const dados = path.join(pasta, 'dados');
+      const sockets: ReturnType<typeof socketFalso>[] = [];
+      const criarSocket = () => {
+        const f = socketFalso();
+        sockets.push(f);
+        return f.sock;
+      };
+      const a = montarDeps({ MCP_WHATSAPP_PASTA: dados });
+      const b = montarDeps({ MCP_WHATSAPP_PASTA: dados }, { criarSocket });
+      fechar = async () => { await a.fechar(); await b.fechar(); };
+      b.deps.armazem.gravarEstado('marca', 'antiga');
+      const { chamar } = await conectar(b.deps, undefined, () => {});
+
+      // O desinstalar do outro app: desconecta apagando os dados, fecha e tira a pasta.
+      await a.deps.conexao.desconectar(true);
+      await a.fechar();
+      rmSync(dados, { recursive: true, force: true });
+
+      const s = await chamar('status_whatsapp');
+      expect(s.erro).toBe(false);
+      expect(s.json).toMatchObject({
+        estado: 'nao_conectado',
+        explicacao: 'Seu WhatsApp ainda não está conectado. Peça: "conecta meu WhatsApp" e informe seu número com DDD.',
+        historico_desde: null,
+      });
+      const l = await chamar('listar_conversas');
+      expect(l.erro).toBe(true);
+      expect(l.texto).toMatch(/não está conectado/);
+      expect((await chamar('enviar_mensagem', { conversa: '5584900000002', texto: 'oi' })).texto).toMatch(/não está conectado/);
+      expect(existsSync(dados)).toBe(false); // nada recriado
+
+      // Conectar precisa da pasta: aí sim ela volta, com um banco novo.
+      const c = chamar('conectar_whatsapp', { numero: '5584900000001' });
+      await vi.waitFor(() => expect(sockets).toHaveLength(1));
+      sockets[0].emitir('connection.update', { qr: 'QR-1' });
+      expect(await c).toMatchObject({ erro: false, json: { codigo: 'ABCD-EFGH' } });
+      expect(existsSync(path.join(dados, 'dados.db'))).toBe(true);
+      expect(b.deps.armazem.lerEstado('marca')).toBeNull();
+      expect(b.deps.conexao.estado().estado).toBe('sincronizando');
+    },
+  );
 
   it('fechar é idempotente e solta o banco', async () => {
     const m = montarDeps({ MCP_WHATSAPP_PASTA: pasta });

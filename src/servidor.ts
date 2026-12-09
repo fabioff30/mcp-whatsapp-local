@@ -40,7 +40,8 @@ const texto = (t: string, isError = false) => ({
 
 async function executar(f: Ferramenta<any>, args: unknown, deps: Deps, registrarErro: RegistrarErro) {
   try {
-    const r = await f.executar(args, deps);
+    const rodar = () => f.executar(args, deps);
+    const r = await (deps.usar ? deps.usar(rodar) : rodar());
     if (r instanceof RespostaComImagem) {
       return {
         content: [

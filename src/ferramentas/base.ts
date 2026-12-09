@@ -21,6 +21,11 @@ export type Deps = {
   pastaDados: string;
   /** Padrão: as implementações reais de `src/pareamento`. */
   pareamento?: Pareamento;
+  /**
+   * Roda uma chamada de ferramenta segurando abertos o banco e a conexão com que ela começou, mesmo
+   * que outro app apague os dados no meio (ver `montar.ts`). Sem isso, a chamada roda direto.
+   */
+  usar?<T>(fn: () => Promise<T>): Promise<T>;
 };
 
 /** Resposta de ferramenta com uma imagem PNG junto do JSON (por exemplo, o QR de conexão). */
