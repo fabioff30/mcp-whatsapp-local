@@ -265,6 +265,21 @@ describe('fechamentos', () => {
     await expect(c.garantirAtualizado()).rejects.toMatchObject({ codigo: 'sessao_encerrada' });
   });
 
+  it('loggedOut só solta a trava depois de apagar a sessão', async () => {
+    const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
+    await abrirPronto(c);
+    let travaAoApagar: boolean | null = null;
+    const exec = db.exec.bind(db);
+    vi.spyOn(db, 'exec').mockImplementation((sql: string) => {
+      if (sql === 'DELETE FROM sessao') travaAoApagar = existsSync(caminhoTrava());
+      return exec(sql);
+    });
+    sockets[0].emitir('connection.update', fechouCom(401));
+    expect(travaAoApagar).toBe(true);
+    expect(existsSync(caminhoTrava())).toBe(false);
+    expect(c.estado().estado).toBe('sessao_encerrada');
+  });
+
   it('outro motivo com operação pendente reabre uma vez; sem operação fica fechado', async () => {
     const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
     const p = c.garantirAtualizado();
@@ -515,6 +530,40 @@ describe('desconectar', () => {
     }
     expect(c.estado().estado).toBe('nao_conectado');
     await expect(c.garantirAtualizado()).rejects.toMatchObject({ codigo: 'nao_conectado' });
+  });
+
+  it('só solta a trava depois de apagar a sessão e os arquivos (outro app não relê credenciais que vão sumir)', async () => {
+    const c = montar({ pareado: true, ultimaMs: ANTIGA_MS, arquivo: true });
+    await abrirPronto(c);
+    const travaNaHora: Record<string, boolean> = {};
+    const exec = db.exec.bind(db);
+    vi.spyOn(db, 'exec').mockImplementation((sql: string) => {
+      if (sql === 'DELETE FROM sessao') travaNaHora.apagarSessao = existsSync(caminhoTrava());
+      return exec(sql);
+    });
+    const close = db.close.bind(db);
+    vi.spyOn(db, 'close').mockImplementation(() => {
+      travaNaHora.fecharBanco = existsSync(caminhoTrava());
+      close();
+    });
+
+    expect(await c.desconectar(true)).toEqual({ saiuDoCelular: true });
+    expect(travaNaHora).toEqual({ apagarSessao: true, fecharBanco: true });
+    expect(existsSync(path.join(pasta, 'dados.db'))).toBe(false);
+    expect(existsSync(caminhoTrava())).toBe(false);
+  });
+
+  it('se apagar a sessão falha, a trava é solta mesmo assim', async () => {
+    const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
+    await abrirPronto(c);
+    const exec = db.exec.bind(db);
+    vi.spyOn(db, 'exec').mockImplementation((sql: string) => {
+      if (sql === 'DELETE FROM sessao') throw Object.assign(new Error('database is locked'), { code: 'ERR_SQLITE_ERROR' });
+      return exec(sql);
+    });
+    await expect(c.desconectar(false)).rejects.toThrow('database is locked');
+    expect(existsSync(caminhoTrava())).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('desconectar(false) apaga só a sessão', async () => {

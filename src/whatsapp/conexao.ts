@@ -647,9 +647,14 @@ class ConexaoBaileys implements Conexao {
       this.logger.warn('sessão encerrada pelo celular');
       this.emSyncInicial = false;
       this.limparTeto();
-      this.pararTudo();
-      this.sessao.apagar();
-      this.armazem.gravarEstado('sessao_encerrada', '1');
+      // Trava só no fim, como em desconectar: ninguém relê as credenciais que vão ser apagadas.
+      this.pararTudo(false);
+      try {
+        this.sessao.apagar();
+        this.armazem.gravarEstado('sessao_encerrada', '1');
+      } finally {
+        this.trava.liberar();
+      }
       return;
     }
     if ((this.emAndamento > 0 || this.emSyncInicial) && !this.jaReabriu) {
@@ -708,14 +713,17 @@ class ConexaoBaileys implements Conexao {
     return true;
   }
 
-  /** Fecha o socket (se houver), solta a trava e acorda quem espera com "não deu". */
-  private pararTudo(): void {
+  /**
+   * Fecha o socket (se houver), solta a trava e acorda quem espera com "não deu". Com
+   * `soltarTrava` false a trava fica com este processo; quem chama solta depois (desconectar).
+   */
+  private pararTudo(soltarTrava = true): void {
     if (this.timerOcioso) clearTimeout(this.timerOcioso);
     this.timerOcioso = null;
     this.largarSocket();
     if (this.timerRenovar) clearInterval(this.timerRenovar);
     this.timerRenovar = null;
-    this.trava.liberar();
+    if (soltarTrava) this.trava.liberar();
     this.sinalPendentes.disparar(false);
     this.sinalAberto.disparar(false);
     this.sinalQr.disparar(false);
@@ -766,14 +774,20 @@ class ConexaoBaileys implements Conexao {
         saiuDoCelular = true; // outro app desconectou enquanto esperávamos; não sobrou nada aqui
       }
     }
-    this.pararTudo();
-    this.sessao.apagar();
-    this.armazem.gravarEstado('sessao_encerrada', '0');
+    // A trava só sai no fim: soltá-la antes deixaria outro app (que espera por ela) reler do banco
+    // credenciais que estão para ser apagadas e abrir um socket com elas.
+    this.pararTudo(false);
+    try {
+      this.sessao.apagar();
+      this.armazem.gravarEstado('sessao_encerrada', '0');
 
-    if (apagarDados) {
-      this.encerrada = true;
-      this.db.close();
-      this.apagarArquivos(saiuDoCelular);
+      if (apagarDados) {
+        this.encerrada = true;
+        this.db.close();
+        this.apagarArquivos(saiuDoCelular);
+      }
+    } finally {
+      this.trava.liberar();
     }
     return { saiuDoCelular };
   }
