@@ -36,8 +36,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # A varredura olha todos os commits. Num PR, o commit do próprio PR (e não o merge
-          # temporário que o GitHub cria, que tem outro autor).
+          # A varredura olha todos os commits: precisa do histórico inteiro. Num PR, o commit do
+          # próprio PR (e não o merge temporário que o GitHub cria).
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - run: bash scripts/varrer-privacidade.sh
+      # Só conteúdo: PRs de outras pessoas trazem o nome e o e-mail delas nos commits, o que é
+      # normal. A conferência de autores fica para quem publica, rodando o script sem a opção.
+      - run: bash scripts/varrer-privacidade.sh --so-conteudo

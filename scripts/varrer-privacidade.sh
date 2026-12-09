@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Varredura de privacidade antes de publicar: procura dados pessoais nos arquivos do repositório,
 # em todos os commits (conteúdo dos arquivos e mensagens) e nos autores dos commits.
-# Uso: bash scripts/varrer-privacidade.sh
+# Uso: bash scripts/varrer-privacidade.sh [--so-conteudo]
+#   --so-conteudo (ou VARREDURA_SO_CONTEUDO=1): não confere autores e committers, só arquivos,
+#   conteúdo dos commits e mensagens. É o que o CI usa, para que PRs de outras pessoas (com o
+#   próprio nome e e-mail nos commits) não falhem. Sem a opção, confere tudo (padrão local).
 # Sai com 0 se não achar nada, 1 se achar (e lista onde) e 2 se não conseguir conferir.
 # Na dúvida, falha: um erro de qualquer comando conta como "não deu para conferir" (saída 2).
 #
@@ -12,6 +15,27 @@ falhar() {
   echo "A varredura não conseguiu conferir: $1. Nada foi aprovado." >&2
   exit 2
 }
+
+uso() {
+  echo "Uso: bash scripts/varrer-privacidade.sh [--so-conteudo]"
+}
+
+so_conteudo=0
+[ "${VARREDURA_SO_CONTEUDO:-}" = 1 ] && so_conteudo=1
+for arg in "$@"; do
+  case "$arg" in
+    --so-conteudo) so_conteudo=1 ;;
+    -h | --ajuda | --help)
+      uso
+      exit 0
+      ;;
+    *)
+      echo "Opção desconhecida: $arg" >&2
+      uso >&2
+      exit 2
+      ;;
+  esac
+done
 
 raiz=$(git rev-parse --show-toplevel) || falhar "não estou dentro de um repositório git"
 cd "$raiz"
@@ -77,16 +101,20 @@ if [ -n "$commits" ]; then
   saida=$(git log --all -P --grep="$padrao" --format='%h %s') || falhar "o git log --grep falhou"
   relatar "Mensagens de commit" "$saida"
 
-  # 4. Autores e committers, tirando antes o endereço permitido.
-  saida=$(
-    git log --all --format='%h %an <%ae> | %cn <%ce>' |
-      AUTOR="$autor_permitido" PADRAO="$padrao" perl -ne '
-        my $linha = $_;
-        (my $resto = $linha) =~ s/\Q$ENV{AUTOR}\E//g;
-        print $linha if $resto =~ /$ENV{PADRAO}/;
-      '
-  ) || falhar "a conferência dos autores falhou"
-  relatar "Autores de commit" "$saida"
+  # 4. Autores e committers, tirando antes o endereço permitido (pulado com --so-conteudo).
+  if [ "$so_conteudo" -eq 1 ]; then
+    echo "Autores e committers não conferidos (--so-conteudo)."
+  else
+    saida=$(
+      git log --all --format='%h %an <%ae> | %cn <%ce>' |
+        AUTOR="$autor_permitido" PADRAO="$padrao" perl -ne '
+          my $linha = $_;
+          (my $resto = $linha) =~ s/\Q$ENV{AUTOR}\E//g;
+          print $linha if $resto =~ /$ENV{PADRAO}/;
+        '
+    ) || falhar "a conferência dos autores falhou"
+    relatar "Autores de commit" "$saida"
+  fi
 fi
 
 if [ "$achou" -ne 0 ]; then
