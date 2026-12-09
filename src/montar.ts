@@ -91,8 +91,12 @@ export function montarDeps(
   };
   const abrirProvisoria = (): Partes => novasPartes(abrirBanco(':memory:'), true);
 
-  /** Partes presas à chamada de ferramenta em curso (ver `deps.usar`). */
-  const presas = new AsyncLocalStorage<{ p: Partes }>();
+  /**
+   * Partes presas à chamada de ferramenta em curso (ver `deps.usar`). O que a chamada deixa
+   * rodando depois de acabar (o vigia da página do QR, por exemplo) herda o contexto; por isso
+   * `ativa`: com a chamada encerrada, a prisão não vale mais.
+   */
+  const presas = new AsyncLocalStorage<{ p: Partes; ativa: boolean }>();
 
   /** Aposentadas que ainda têm chamada em curso; `fechar()` fecha estas também. */
   const aposentadas = new Set<Partes>();
@@ -135,7 +139,8 @@ export function montarDeps(
    * chamada são provisórias, a chamada passa para as novas.
    */
   const partes = (criarPasta = false): Partes => {
-    const presa = presas.getStore();
+    const guardada = presas.getStore();
+    const presa = guardada?.ativa ? guardada : undefined;
     if (presa && presa.p.db.isOpen && !(criarPasta && presa.p.provisoria)) return presa.p;
     if (atual && (desatualizadas(atual) || (criarPasta && atual.provisoria))) aposentar(atual);
     atual ??= criarPasta || existsSync(pasta) ? abrir() : abrirProvisoria();
@@ -189,11 +194,12 @@ export function montarDeps(
     agora: () => new Date(),
     pastaDados: pasta,
     async usar(fn) {
-      const presa = { p: partes() };
+      const presa = { p: partes(), ativa: true };
       presa.p.usos++;
       try {
         return await presas.run(presa, fn);
       } finally {
+        presa.ativa = false;
         largarUso(presa.p);
       }
     },

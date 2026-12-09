@@ -235,6 +235,35 @@ describe('montarDeps', () => {
   );
 
   it.skipIf(process.platform === 'win32')(
+    'o que segue rodando depois da chamada (como o vigia da página do QR) não fica preso às partes dela',
+    async () => {
+      const b = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
+      const usar = b.deps.usar!;
+      let vigia: ReturnType<typeof setInterval> | undefined;
+      fechar = async () => { clearInterval(vigia); await b.fechar(); };
+      // Timer criado dentro da chamada e que vive depois dela, como o da página do QR.
+      await usar(async () => {
+        vigia = setInterval(() => b.deps.conexao.estado(), 5);
+      });
+      const apagarPorOutroApp = async () => {
+        const a = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
+        await a.deps.conexao.desconectar(true);
+        await a.fechar();
+      };
+
+      await apagarPorOutroApp();
+      await usar(async () => b.deps.conexao.estado()); // troca e fecha as partes da 1ª chamada
+      await new Promise((r) => setTimeout(r, 50)); // o vigia roda várias vezes
+      const novo = await usar(async () => b.deps.armazem);
+
+      await apagarPorOutroApp();
+      await usar(async () => b.deps.conexao.estado());
+      // Nenhuma chamada usa mais as partes trocadas: elas fecham (sem uso "fantasma" do vigia).
+      expect(() => novo.lerEstado('x')).toThrow(/not open/);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
     'conectar por QR depois de a pasta sumir: a chamada passa a usar as partes novas até o fim',
     async () => {
       const dados = path.join(pasta, 'dados');
