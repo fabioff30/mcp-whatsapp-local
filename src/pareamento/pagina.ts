@@ -85,12 +85,14 @@ export async function iniciarPaginaQr(o: OpcoesPagina): Promise<{ url: string; f
     if (ehPagina) {
       res.writeHead(200, { ...cabecalhos, 'Content-Type': 'text/html; charset=utf-8' }).end(HTML);
     } else if (ehEstado) {
-      const qr = o.qrAtual();
-      const conectado = o.conectado();
-      if (qr) teveQr = true;
-      // Já houve QR, ele sumiu e não conectou: o pareamento foi desfeito (QR expirou ou foi cancelado).
-      const expirado = teveQr && !qr && !conectado;
+      // Tudo dentro do async: uma falha ao ler o estado (banco ocupado, por exemplo) vira 500 em vez
+      // de uma exceção solta, que derrubaria o servidor inteiro.
       (async () => {
+        const qr = o.qrAtual();
+        const conectado = o.conectado();
+        if (qr) teveQr = true;
+        // Já houve QR, ele sumiu e não conectou: o pareamento foi desfeito (QR expirou ou foi cancelado).
+        const expirado = teveQr && !qr && !conectado;
         const qr_svg = qr && !conectado ? await QRCode.toString(qr, { type: 'svg' }) : null;
         res
           .writeHead(200, { ...cabecalhos, 'Content-Type': 'application/json' })
@@ -125,7 +127,11 @@ export async function iniciarPaginaQr(o: OpcoesPagina): Promise<{ url: string; f
   prazo = setTimeout(() => void fechar(), o.validadeMs ?? 600_000);
   prazo.unref();
   vigia = setInterval(() => {
-    if (!o.conectado() || margem) return;
+    try {
+      if (!o.conectado() || margem) return;
+    } catch {
+      return; // não deu para ler o estado agora; tenta na próxima volta
+    }
     margem = setTimeout(() => void fechar(), o.margemMs ?? 5_000);
     margem.unref();
   }, o.verificarMs ?? 1_000);

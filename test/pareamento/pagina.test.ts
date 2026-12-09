@@ -76,6 +76,19 @@ describe('página do QR', () => {
     expect(await vivo(url)).toBe(false);
   });
 
+  it('falha ao consultar o estado não derruba o servidor: responde 500 e segue', async () => {
+    let falhar = true;
+    const conectado = () => {
+      if (falhar) throw new Error('database is locked');
+      return false;
+    };
+    const { url } = await subir({ qrAtual: () => 'x', conectado, verificarMs: 10 });
+    expect((await fetch(`${url}/estado`)).status).toBe(500);
+    await new Promise((r) => setTimeout(r, 50)); // o vigia roda algumas vezes com a falha
+    falhar = false;
+    expect((await fetch(`${url}/estado`)).status).toBe(200);
+  });
+
   it('fecha ao passar a validade', async () => {
     const { url } = await subir({ qrAtual: () => 'x', conectado: () => false, validadeMs: 30 });
     await new Promise((r) => setTimeout(r, 150));

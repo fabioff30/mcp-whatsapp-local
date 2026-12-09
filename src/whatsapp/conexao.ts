@@ -242,8 +242,28 @@ class ConexaoBaileys implements Conexao {
     return v == null || !Number.isFinite(Number(v)) ? null : Number(v);
   }
 
+  /**
+   * A marca é um extra para os outros apps (ver comentário da classe). Se o banco estiver ocupado
+   * (SQLITE_BUSY depois da espera), fica para a próxima vez em vez de quebrar quem chamou.
+   */
   private marcarSincronizacao(): void {
-    this.armazem.gravarEstado('ultima_sincronizacao', String(this.agora()));
+    try {
+      this.armazem.gravarEstado('ultima_sincronizacao', String(this.agora()));
+    } catch (e) {
+      this.logger.warn({ err: e }, 'não consegui marcar a sincronização; fica para a próxima');
+    }
+  }
+
+  /**
+   * Roda `fn` sem deixar exceção escapar. Serve para timers e eventos do socket: ali uma exceção
+   * (um SQLITE_BUSY, por exemplo) não teria quem a pegasse e derrubaria o servidor inteiro.
+   */
+  private semDerrubar(onde: string, fn: () => void): void {
+    try {
+      fn();
+    } catch (e) {
+      this.logger.warn({ err: e }, `falha em ${onde}; seguindo`);
+    }
   }
 
   /** `ultima_sincronizacao` em segundos (está gravada em ms). */
@@ -439,7 +459,10 @@ class ConexaoBaileys implements Conexao {
     this.emSyncInicial = true;
     this.armazem.gravarEstado('sync_progresso', '0');
     this.limparTeto();
-    this.timerTeto = setTimeout(() => this.aoTeto(), TETO_SYNC_INICIAL_MS);
+    this.timerTeto = setTimeout(
+      () => this.semDerrubar('teto da sincronização', () => this.aoTeto()),
+      TETO_SYNC_INICIAL_MS,
+    );
     this.timerTeto.unref?.();
     this.sessao.apagar(); // antes do socket: ele lê as credenciais novas ao ser criado
     try {
@@ -522,8 +545,9 @@ class ConexaoBaileys implements Conexao {
       sock = novo;
       desligarSync = ligarSincronizador(novo.ev, this.armazem, (p) => this.aoProgresso(p), this.agora);
       const sync = desligarSync;
-      const aoCreds = () => this.sessao.salvarCreds();
-      const aoConexao = (u: Partial<ConnectionState>) => this.aoAtualizarConexao(novo, u);
+      const aoCreds = () => this.semDerrubar('creds.update', () => this.sessao.salvarCreds());
+      const aoConexao = (u: Partial<ConnectionState>) =>
+        this.semDerrubar('connection.update', () => this.aoAtualizarConexao(novo, u));
       novo.ev.on('creds.update', aoCreds);
       novo.ev.on('connection.update', aoConexao);
       this.desligarSocket = () => {
@@ -647,8 +671,10 @@ class ConexaoBaileys implements Conexao {
     if (!this.sock || this.pareando || this.emSyncInicial) return;
     this.timerOcioso = setTimeout(() => {
       this.timerOcioso = null;
-      if (this.emAndamento > 0) this.tocar();
-      else this.pararTudo();
+      this.semDerrubar('ociosidade', () => {
+        if (this.emAndamento > 0) this.tocar();
+        else this.pararTudo();
+      });
     }, OCIOSIDADE_MS);
     this.timerOcioso.unref?.();
   }
@@ -665,16 +691,18 @@ class ConexaoBaileys implements Conexao {
     if (!this.sock) this.sessao.recarregar();
     if (this.timerRenovar) clearInterval(this.timerRenovar);
     this.timerRenovar = setInterval(() => {
-      if (!this.trava.dona()) {
-        // outro processo tomou a trava (a nossa ficou velha): não pode haver dois sockets
-        this.logger.warn('trava perdida; fechando a conexão');
-        this.pararTudo();
-        return;
-      }
-      this.trava.renovar();
-      // Conexão aberta e em dia: o banco está atualizado mesmo sem mensagem nova (outros apps
-      // que leem o mesmo banco olham esta marca).
-      if (this.sock && this.pendentesOk) this.marcarSincronizacao();
+      this.semDerrubar('renovação da trava', () => {
+        if (!this.trava.dona()) {
+          // outro processo tomou a trava (a nossa ficou velha): não pode haver dois sockets
+          this.logger.warn('trava perdida; fechando a conexão');
+          this.pararTudo();
+          return;
+        }
+        this.trava.renovar();
+        // Conexão aberta e em dia: o banco está atualizado mesmo sem mensagem nova (outros apps
+        // que leem o mesmo banco olham esta marca). É só um extra: se falhar, fica para a próxima.
+        if (this.sock && this.pendentesOk) this.marcarSincronizacao();
+      });
     }, VIDA_TRAVA_MS / 3);
     this.timerRenovar.unref?.();
     return true;

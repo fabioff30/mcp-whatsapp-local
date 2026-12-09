@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { downloadMediaMessage } from 'baileys';
 import { abrirBanco } from '../../src/armazem/banco.js';
 import { Armazem } from '../../src/armazem/armazem.js';
-import { ESPERA_PENDENTES_MS, ESPERA_TRAVA_MS, OCIOSIDADE_MS, TETO_SYNC_INICIAL_MS } from '../../src/config.js';
+import { ESPERA_PENDENTES_MS, ESPERA_TRAVA_MS, OCIOSIDADE_MS, TETO_SYNC_INICIAL_MS, VIDA_TRAVA_MS } from '../../src/config.js';
 import { criarConexao, criarLogger } from '../../src/whatsapp/conexao.js';
 import { usarSessaoSqlite } from '../../src/whatsapp/sessao.js';
 import type { Conexao } from '../../src/whatsapp/tipos.js';
@@ -751,5 +751,68 @@ describe('ciclo de vida do socket', () => {
     expect(end).toHaveBeenCalled();
     expect(existsSync(caminhoTrava())).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('timers e eventos não derrubam o servidor', () => {
+  /** Erro como o SQLITE_BUSY que o node:sqlite lança quando outro app segura o banco além da espera. */
+  const ocupado = () => Object.assign(new Error('database is locked'), { code: 'ERR_SQLITE_ERROR' });
+  const batida = () => JSON.parse(readFileSync(caminhoTrava(), 'utf8')).batida;
+
+  it('falha ao marcar a sincronização na renovação da trava é ignorada e o timer segue', async () => {
+    const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
+    await abrirPronto(c);
+    const gravar = vi.spyOn(armazem, 'gravarEstado').mockImplementation(() => {
+      throw ocupado();
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(VIDA_TRAVA_MS / 3);
+      expect(gravar).toHaveBeenCalledTimes(1);
+      expect(batida()).toBe(Date.now()); // a trava foi renovada mesmo assim
+
+      await vi.advanceTimersByTimeAsync(VIDA_TRAVA_MS / 3);
+      expect(gravar).toHaveBeenCalledTimes(2); // o timer continua rodando
+      expect(batida()).toBe(Date.now());
+      expect(c.estado().estado).toBe('pronto');
+      expect(metodos(0)).not.toContain('end');
+    } finally {
+      gravar.mockRestore();
+    }
+  });
+
+  it('falha de banco num evento do socket não escapa para quem emitiu', async () => {
+    const c = montar({ pareado: true, ultimaMs: ANTIGA_MS });
+    const p = c.garantirAtualizado();
+    await vi.advanceTimersByTimeAsync(0);
+    const s = sockets[0];
+    s.emitir('connection.update', { connection: 'open' });
+    const gravar = vi.spyOn(armazem, 'gravarEstado').mockImplementation(() => {
+      throw ocupado();
+    });
+    try {
+      expect(() => s.emitir('connection.update', { receivedPendingNotifications: true })).not.toThrow();
+      // a marca é um extra: as pendências chegaram e a leitura segue atualizada
+      expect((await p).atualizado).toBe(true);
+    } finally {
+      gravar.mockRestore();
+    }
+
+    db.close(); // daqui em diante toda escrita no banco falha
+    expect(() => s.emitir('creds.update', {})).not.toThrow();
+    expect(() => s.emitir('connection.update', fechouCom(401))).not.toThrow();
+    expect(existsSync(caminhoTrava())).toBe(false); // fechou e soltou a trava antes de apagar a sessão
+  });
+
+  it('falha de banco quando o teto do pareamento estoura não derruba nada', async () => {
+    const c = montar();
+    const p = c.parearPorCodigo('5584900000001');
+    await vi.advanceTimersByTimeAsync(0);
+    sockets[0].emitir('connection.update', { qr: 'QR-1' });
+    await p;
+
+    db.close(); // abortar o pareamento tenta apagar as credenciais pela metade
+    await expect(vi.advanceTimersByTimeAsync(TETO_SYNC_INICIAL_MS)).resolves.not.toThrow();
+    expect(metodos(0)).toContain('end');
+    expect(existsSync(caminhoTrava())).toBe(false);
   });
 });
