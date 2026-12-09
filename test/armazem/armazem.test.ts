@@ -12,6 +12,14 @@ const JID = '5584900000001@s.whatsapp.net';
 const dbDe = (a: Armazem) => (a as any).db;
 
 describe('Armazém', () => {
+  it('cancelarEnvio remove só o envio reservado', () => {
+    const a = armazemSemeado();
+    const um = a.registrarEnvio(1000);
+    a.registrarEnvio(1000);
+    a.cancelarEnvio(um);
+    expect(a.enviosDesde(0)).toBe(1);
+  });
+
   it('grava a mesma mensagem duas vezes e conta 1', () => {
     const a = armazemSemeado();
     a.gravarMensagens([linha()]);

@@ -114,6 +114,39 @@ describe('enviar_mensagem', () => {
     expect(armazem.enviosDesde(0)).toBe(0);
   });
 
+  it('envios simultâneos não passam do teto por hora', async () => {
+    const armazem = armazemSemeado();
+    for (let i = 0; i < ENVIOS_POR_HORA - 1; i++) armazem.registrarEnvio(AGORA_S - 60);
+    const conexao = conexaoFalsa({
+      numeroNoWhatsapp: async (d) => { await new Promise((ok) => setTimeout(ok, 5)); return { existe: true, jid: `${d}@s.whatsapp.net` }; },
+      enviarTexto: async () => { await new Promise((ok) => setTimeout(ok, 20)); return { id: 'X' }; },
+    });
+    const { chamar } = await conectar(deps(armazem, conexao));
+    const rs = await Promise.all(Array.from({ length: ENVIOS_POR_HORA + 2 }, (_, i) => chamar('enviar_mensagem', { conversa: `558490000${String(1000 + i)}`, texto: 'Oi' })));
+    expect(enviosDe(conexao).length).toBe(1);
+    expect(rs.filter((r) => !r.erro)).toHaveLength(1);
+    expect(armazem.enviosDesde(AGORA_S - 3600)).toBe(ENVIOS_POR_HORA);
+  });
+
+  it('falha ambígua mantém a vaga; falha certa e validação devolvem', async () => {
+    const casos: [Error | null, number][] = [
+      [new ErroWhatsapp('falha', 'Confira no celular antes de tentar de novo.'), 1],
+      [new ErroWhatsapp('em_uso', 'em uso'), 0],
+      [new ErroWhatsapp('nao_conectado', 'não conectado'), 0],
+    ];
+    for (const [erro, esperado] of casos) {
+      const armazem = armazemSemeado();
+      const conexao = conexaoFalsa({ enviarTexto: async () => { throw erro; } });
+      const { chamar } = await conectar(deps(armazem, conexao));
+      await chamar('enviar_mensagem', { conversa: LID, texto: 'Oi' });
+      expect(armazem.enviosDesde(0)).toBe(esperado);
+    }
+    const armazem = armazemSemeado();
+    const { chamar } = await conectar(deps(armazem, conexaoFalsa({ numeroNoWhatsapp: async () => ({ existe: false, jid: null }) })));
+    await chamar('enviar_mensagem', { conversa: '5584900000099', texto: 'Oi' });
+    expect(armazem.enviosDesde(0)).toBe(0);
+  });
+
   it('rejeita texto vazio', async () => {
     const conexao = conexaoFalsa();
     const { chamar } = await conectar(deps(armazemSemeado(), conexao));

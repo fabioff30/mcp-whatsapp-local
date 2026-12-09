@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ENVIOS_POR_HORA } from '../config.js';
 import { ErroEntrada } from '../dominio/erros.js';
 import { resolverConversa } from '../dominio/jid.js';
+import { ErroWhatsapp } from '../whatsapp/tipos.js';
 import { definir, atualizar } from './base.js';
 import { nomeDoContato } from './conversas.js';
 import { jidDaConversa } from './resolver.js';
@@ -27,27 +28,44 @@ export const enviarMensagem = definir({
       throw new ErroEntrada(`Limite de ${ENVIOS_POR_HORA} mensagens por hora atingido. Este projeto é para uso pessoal; tente mais tarde.`);
     }
 
-    const alvo = resolverConversa(a.conversa);
-    let jid = alvo.jid;
-    if (jid.endsWith('@s.whatsapp.net')) {
-      // Conversa já guardada (inclusive @lid, achada pelo telefone): usa o jid dela e não abre outra.
-      const guardada = armazem.jidPorNumero(jid);
-      if (guardada) jid = guardada;
-      else if (alvo.origem === 'numero') {
-        const r = await conexao.numeroNoWhatsapp(jid.slice(0, -'@s.whatsapp.net'.length));
-        if (!r.existe || !r.jid) throw new ErroEntrada('Esse número não tem WhatsApp.');
-        jid = r.jid;
-      }
-    }
-
+    // Reserva a vaga já, sem await entre a conferência e o registro: chamadas simultâneas
+    // (ou de outro processo, pelo SQLite) enxergam a vaga ocupada.
+    const vaga = armazem.registrarEnvio(agoraS);
+    let jid: string;
     let citada = null;
-    if (a.responder_a) {
-      citada = armazem.mensagem(a.responder_a, jid);
-      if (!citada) throw new ErroEntrada('Não achei a mensagem a ser respondida; confira o id em ler_conversa.');
+    try {
+      const alvo = resolverConversa(a.conversa);
+      jid = alvo.jid;
+      if (jid.endsWith('@s.whatsapp.net')) {
+        // Conversa já guardada (inclusive @lid, achada pelo telefone): usa o jid dela e não abre outra.
+        const guardada = armazem.jidPorNumero(jid);
+        if (guardada) jid = guardada;
+        else if (alvo.origem === 'numero') {
+          const r = await conexao.numeroNoWhatsapp(jid.slice(0, -'@s.whatsapp.net'.length));
+          if (!r.existe || !r.jid) throw new ErroEntrada('Esse número não tem WhatsApp.');
+          jid = r.jid;
+        }
+      }
+      if (a.responder_a) {
+        citada = armazem.mensagem(a.responder_a, jid);
+        if (!citada) throw new ErroEntrada('Não achei a mensagem a ser respondida; confira o id em ler_conversa.');
+      }
+    } catch (e) {
+      // Nada foi enviado ainda: devolve a vaga.
+      armazem.cancelarEnvio(vaga);
+      throw e;
     }
 
-    const enviado = await conexao.enviarTexto(jid, a.texto, citada ?? undefined);
-    armazem.registrarEnvio(agoraS);
+    let enviado: { id: string };
+    try {
+      enviado = await conexao.enviarTexto(jid, a.texto, citada ?? undefined);
+    } catch (e) {
+      // Só devolve a vaga quando é certo que não saiu. Uma falha ambígua (a mensagem pode ter
+      // ido) mantém a vaga: o teto falha fechado.
+      const certo = e instanceof ErroEntrada || (e instanceof ErroWhatsapp && e.codigo !== 'falha');
+      if (certo) armazem.cancelarEnvio(vaga);
+      throw e;
+    }
 
     const contatos = new Map(armazem.contatos().map((c) => [c.jid, c]));
     const conversa = armazem.conversas().find((c) => c.jid === jid);

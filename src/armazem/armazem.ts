@@ -249,8 +249,14 @@ export class Armazem {
     this.db.prepare('INSERT OR REPLACE INTO estado (chave, valor) VALUES (?, ?)').run(chave, valor);
   }
 
-  registrarEnvio(ts: number): void {
-    this.db.prepare('INSERT INTO envios (ts) VALUES (?)').run(ts);
+  /** Registra um envio e devolve o número da linha, para `cancelarEnvio`. */
+  registrarEnvio(ts: number): number {
+    return Number(this.db.prepare('INSERT INTO envios (ts) VALUES (?)').run(ts).lastInsertRowid);
+  }
+
+  /** Desfaz um envio reservado que sabidamente não saiu. */
+  cancelarEnvio(rowid: number): void {
+    this.db.prepare('DELETE FROM envios WHERE rowid = ?').run(rowid);
   }
 
   enviosDesde(ts: number): number {
