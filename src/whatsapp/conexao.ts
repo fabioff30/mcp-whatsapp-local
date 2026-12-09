@@ -471,8 +471,9 @@ class ConexaoBaileys implements Conexao {
     if (this.sessao.pareado()) {
       this.sessao.salvarCreds();
       this.armazem.gravarEstado('sessao_encerrada', '0');
+    } else {
+      this.sessao.apagar();
     }
-    else this.sessao.apagar();
   }
 
   private aoTeto(): void {
