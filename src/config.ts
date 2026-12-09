@@ -37,5 +37,5 @@ export function garantirPasta(p: string): void {
 }
 
 export function modeloWhisper(env: Ambiente = process.env): 'small' | 'base' {
-  return env.MCP_WHATSAPP_MODELO === 'base' ? 'base' : 'small';
+  return env.MCP_WHATSAPP_MODELO === 'small' ? 'small' : 'base';
 }

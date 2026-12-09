@@ -24,10 +24,10 @@ describe('pastaDeDados', () => {
 });
 
 describe('modeloWhisper', () => {
-  it('padrão small; aceita base; ignora valor desconhecido', () => {
-    expect(modeloWhisper({})).toBe('small');
-    expect(modeloWhisper({ MCP_WHATSAPP_MODELO: 'base' })).toBe('base');
-    expect(modeloWhisper({ MCP_WHATSAPP_MODELO: 'xpto' })).toBe('small');
+  it('padrão base; aceita small; ignora valor desconhecido', () => {
+    expect(modeloWhisper({})).toBe('base');
+    expect(modeloWhisper({ MCP_WHATSAPP_MODELO: 'small' })).toBe('small');
+    expect(modeloWhisper({ MCP_WHATSAPP_MODELO: 'xpto' })).toBe('base');
   });
 });
 
