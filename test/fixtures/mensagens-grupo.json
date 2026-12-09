@@ -1,0 +1,30 @@
+[
+ {
+  "key": {
+   "id": "G02",
+   "fromMe": false,
+   "remoteJid": "120363000000000001@g.us",
+   "participant": "333333333333333@lid",
+   "remoteJidAlt": null
+  },
+  "pushName": "Participante X",
+  "message": {
+   "conversation": "Bom dia, pessoal"
+  },
+  "messageTimestamp": 1796157901
+ },
+ {
+  "key": {
+   "id": "G01",
+   "fromMe": false,
+   "remoteJid": "120363000000000001@g.us",
+   "participant": "444444444444444@lid",
+   "remoteJidAlt": null
+  },
+  "pushName": "Participante Y",
+  "message": {
+   "secretEncryptedMessage": {}
+  },
+  "messageTimestamp": 1796157841
+ }
+]

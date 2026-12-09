@@ -1,0 +1,210 @@
+[
+ {
+  "key": {
+   "id": "M10",
+   "fromMe": false,
+   "remoteJid": "111111111111111@lid",
+   "participant": "",
+   "remoteJidAlt": "5584900000001@s.whatsapp.net"
+  },
+  "pushName": "Contato A",
+  "message": {
+   "conversation": "Orçamento aprovado, pode seguir"
+  },
+  "messageTimestamp": 1796157931
+ },
+ {
+  "key": {
+   "id": "M09",
+   "fromMe": false,
+   "remoteJid": "111111111111111@lid",
+   "participant": "",
+   "remoteJidAlt": "5584900000001@s.whatsapp.net"
+  },
+  "pushName": "Contato A",
+  "message": {
+   "imageMessage": {
+    "caption": "Segue o ORCAMENTO revisado",
+    "mimetype": "image/jpeg"
+   }
+  },
+  "messageTimestamp": 1796157871
+ },
+ {
+  "key": {
+   "id": "M08",
+   "fromMe": false,
+   "remoteJid": "111111111111111@lid",
+   "participant": "",
+   "remoteJidAlt": "5584900000001@s.whatsapp.net"
+  },
+  "pushName": "Contato A",
+  "message": {
+   "audioMessage": {
+    "seconds": 28,
+    "ptt": true,
+    "mimetype": "audio/ogg; codecs=opus"
+   }
+  },
+  "messageTimestamp": 1796157811
+ },
+ {
+  "key": {
+   "id": "M07",
+   "fromMe": true,
+   "remoteJid": "111111111111111@lid",
+   "participant": "",
+   "remoteJidAlt": "5584900000001@s.whatsapp.net"
+  },
+  "pushName": "Eu",
+  "message": {
+   "reactionMessage": {
+    "key": {
+     "id": "M06",
+     "fromMe": false,
+     "remoteJid": "111111111111111@lid"
+    },
+    "text": "👍",
+    "senderTimestampMs": {
+     "low": 0,
+     "high": 0,
+     "unsigned": false
+    }
+   }
+  },
+  "messageTimestamp": 1796157751
+ },
+ {
+  "key": {
+   "id": "M06",
+   "fromMe": false,
+   "remoteJid": "111111111111111@lid",
+   "participant": "",
+   "remoteJidAlt": "5584900000001@s.whatsapp.net"
+  },
+  "pushName": "Contato A",
+  "message": {
+   "protocolMessage": {
+    "key": {
+     "id": "M05",
+     "fromMe": false,
+     "remoteJid": "111111111111111@lid"
+    },
+    "type": "REVOKE"
+   }
+  },
+  "messageTimestamp": 1796157691
+ },
+ {
+  "key": {
+   "id": "M05",
+   "fromMe": false,
+   "remoteJid": "111111111111111@lid",
+   "participant": "",
+   "remoteJidAlt": "5584900000001@s.whatsapp.net"
+  },
+  "pushName": "Contato A",
+  "message": {
+   "editedMessage": {
+    "message": {
+     "protocolMessage": {
+      "key": {
+       "id": "M04",
+       "fromMe": false,
+       "remoteJid": "111111111111111@lid"
+      },
+      "type": "MESSAGE_EDIT",
+      "editedMessage": {
+       "conversation": "Reunião remarcada para quinta"
+      }
+     }
+    }
+   }
+  },
+  "messageTimestamp": 1796157631
+ },
+ {
+  "key": {
+   "id": "M04",
+   "fromMe": true,
+   "remoteJid": "111111111111111@lid",
+   "participant": "",
+   "remoteJidAlt": "5584900000001@s.whatsapp.net"
+  },
+  "pushName": "Eu",
+  "message": {
+   "extendedTextMessage": {
+    "text": "Combinado, te mando o link https://exemplo.com"
+   }
+  },
+  "messageTimestamp": 1796157571
+ },
+ {
+  "key": {
+   "id": "M03",
+   "fromMe": false,
+   "remoteJid": "111111111111111@lid",
+   "participant": "",
+   "remoteJidAlt": "5584900000001@s.whatsapp.net"
+  },
+  "pushName": "Contato A",
+  "message": {
+   "documentMessage": {
+    "fileName": "proposta.pdf",
+    "caption": "Proposta comercial",
+    "mimetype": "application/pdf"
+   }
+  },
+  "messageTimestamp": 1796157511
+ },
+ {
+  "key": {
+   "id": "M02",
+   "fromMe": false,
+   "remoteJid": "111111111111111@lid",
+   "participant": "",
+   "remoteJidAlt": "5584900000001@s.whatsapp.net"
+  },
+  "pushName": "Contato A",
+  "message": {
+   "locationMessage": {
+    "degreesLatitude": -5.9,
+    "degreesLongitude": -35.2,
+    "name": "Escritório"
+   }
+  },
+  "messageTimestamp": 1796157451
+ },
+ {
+  "key": {
+   "id": "M01",
+   "fromMe": false,
+   "remoteJid": "111111111111111@lid",
+   "participant": "",
+   "remoteJidAlt": "5584900000001@s.whatsapp.net"
+  },
+  "pushName": "Contato A",
+  "message": {
+   "pollUpdateMessage": {
+    "vote": {}
+   }
+  },
+  "messageTimestamp": 1796157391
+ },
+ {
+  "key": {
+   "id": "M00",
+   "fromMe": false,
+   "remoteJid": "111111111111111@lid",
+   "participant": "",
+   "remoteJidAlt": "5584900000001@s.whatsapp.net"
+  },
+  "pushName": "Contato A",
+  "message": {
+   "stickerMessage": {
+    "mimetype": "image/webp"
+   }
+  },
+  "messageTimestamp": 1796157331
+ }
+]
