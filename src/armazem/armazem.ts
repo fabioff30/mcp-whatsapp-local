@@ -75,13 +75,22 @@ export class Armazem {
     }
   }
 
+  /**
+   * Grava em lote. Idempotente: a mesma mensagem duas vezes não duplica. Uma linha apagada ou
+   * editada não é sobrescrita (um histórico antigo não desfaz a edição nem ressuscita a apagada),
+   * e participante, push name e jid alternativo já conhecidos não são trocados por vazio.
+   */
   gravarMensagens(ls: LinhaMensagem[]): void {
     const up = this.db.prepare(
       `INSERT INTO mensagens (jid, id, de_mim, participante, push_name, ts, tipo, conteudo, jid_alt)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (jid, id) DO UPDATE SET
-         de_mim = excluded.de_mim, participante = excluded.participante, push_name = excluded.push_name,
-         ts = excluded.ts, tipo = excluded.tipo, conteudo = excluded.conteudo, jid_alt = excluded.jid_alt
+         de_mim = excluded.de_mim,
+         participante = COALESCE(excluded.participante, mensagens.participante),
+         push_name = COALESCE(excluded.push_name, mensagens.push_name),
+         ts = excluded.ts, tipo = excluded.tipo, conteudo = excluded.conteudo,
+         jid_alt = COALESCE(excluded.jid_alt, mensagens.jid_alt)
+       WHERE mensagens.tipo != 'apagada' AND mensagens.editada = 0
        RETURNING n`,
     );
     const tr = this.db.prepare('SELECT texto FROM transcricoes WHERE id = ?');
@@ -89,7 +98,8 @@ export class Armazem {
       for (const l of ls) {
         const r = up.get(
           l.jid, l.id, l.deMim ? 1 : 0, l.participante, l.pushName, l.ts, l.tipo, paraJson(l.conteudo), l.jidAlt,
-        ) as { n: number };
+        ) as { n: number } | undefined;
+        if (!r) continue; // linha protegida (apagada ou editada): nada muda
         this.indexar(Number(r.n), l.jid, l.id, l.ts, l.conteudo);
         // Se a transcrição chegou antes da mensagem (ou a mensagem foi regravada), reindexa também.
         const t = tr.get(l.id) as { texto: string } | undefined;
@@ -98,11 +108,12 @@ export class Armazem {
     });
   }
 
+  /** Troca o conteúdo e marca como editada; não ressuscita uma mensagem apagada. */
   editarMensagem(jid: string, id: string, conteudo: Record<string, any>): void {
     this.transacao(() => {
-      const r = this.db.prepare('SELECT n, ts FROM mensagens WHERE jid = ? AND id = ?').get(jid, id) as Linha | undefined;
-      if (!r) return;
-      this.db.prepare('UPDATE mensagens SET conteudo = ?, tipo = ? WHERE n = ?')
+      const r = this.db.prepare('SELECT n, ts, tipo FROM mensagens WHERE jid = ? AND id = ?').get(jid, id) as Linha | undefined;
+      if (!r || r.tipo === 'apagada') return;
+      this.db.prepare('UPDATE mensagens SET conteudo = ?, tipo = ?, editada = 1 WHERE n = ?')
         .run(paraJson(conteudo), classificar(conteudo).tipo, r.n);
       this.indexar(Number(r.n), jid, id, Number(r.ts), conteudo);
     });

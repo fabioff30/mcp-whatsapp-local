@@ -1,0 +1,21 @@
+{
+  "key": {
+    "id": "R01",
+    "fromMe": false,
+    "remoteJid": "111111111111111@lid",
+    "participant": "",
+    "remoteJidAlt": "5584900000001@s.whatsapp.net"
+  },
+  "pushName": "Contato A",
+  "message": {
+    "protocolMessage": {
+      "key": {
+        "id": "M09",
+        "fromMe": false,
+        "remoteJid": "111111111111111@lid"
+      },
+      "type": "REVOKE"
+    }
+  },
+  "messageTimestamp": 1796158060
+}

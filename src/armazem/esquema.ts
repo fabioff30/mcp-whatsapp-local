@@ -62,6 +62,8 @@ export const MIGRACOES: string[] = [
     tokenize = 'unicode61 remove_diacritics 2'
   );
   `,
+  // 2: marca mensagens editadas, para que um histórico antigo não desfaça a edição
+  `ALTER TABLE mensagens ADD COLUMN editada INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 /** Aplica as migrações pendentes, cada uma numa transação. */

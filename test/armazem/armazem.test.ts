@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { abrirBanco } from '../../src/armazem/banco.js';
 import { Armazem } from '../../src/armazem/armazem.js';
+import { MIGRACOES } from '../../src/armazem/esquema.js';
 import { armazemSemeado } from '../ajuda/armazem.js';
 import { linha } from '../ajuda/linhas.js';
 
@@ -125,7 +126,7 @@ describe('Armazém', () => {
       um.close();
       const dois = abrirBanco(arq);
       expect(new Armazem(dois).mensagens({ jid: JID, pagina: 1, limite: 5 }).total).toBe(1);
-      expect(Number((dois.prepare('PRAGMA user_version').get() as any).user_version)).toBe(1);
+      expect(Number((dois.prepare('PRAGMA user_version').get() as any).user_version)).toBe(MIGRACOES.length);
       if (process.platform !== 'win32') expect(statSync(arq).mode & 0o777).toBe(0o600);
       dois.close();
     } finally {

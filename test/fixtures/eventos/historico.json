@@ -1,0 +1,314 @@
+{
+  "chats": [
+    {
+      "id": "5584900000002@s.whatsapp.net",
+      "name": "Contato B",
+      "unreadCount": 0,
+      "conversationTimestamp": 1796154331
+    },
+    {
+      "id": "111111111111111@lid",
+      "name": "Contato A",
+      "unreadCount": 2,
+      "conversationTimestamp": 1796157931,
+      "pnJid": "5584900000001@s.whatsapp.net"
+    },
+    {
+      "id": "120363000000000001@g.us",
+      "name": "Grupo Projetos",
+      "unreadCount": 5,
+      "conversationTimestamp": 1796157901
+    },
+    {
+      "id": "222222222222222@lid",
+      "name": "MARIA José",
+      "unreadCount": 0,
+      "conversationTimestamp": 1796150731,
+      "pnJid": "5584900000003@s.whatsapp.net"
+    },
+    {
+      "id": "5584900000044@s.whatsapp.net",
+      "name": "Maria Souza",
+      "unreadCount": 1,
+      "conversationTimestamp": 1796071531
+    },
+    {
+      "id": "120363000000000002@g.us",
+      "name": "Grupo Família",
+      "unreadCount": 0,
+      "conversationTimestamp": 1795985131
+    }
+  ],
+  "contacts": [
+    {
+      "id": "5584900000002@s.whatsapp.net",
+      "notify": "Contato B",
+      "name": "Contato B"
+    },
+    {
+      "id": "111111111111111@lid",
+      "notify": "Contato A",
+      "name": "Contato A",
+      "phoneNumber": "5584900000001@s.whatsapp.net"
+    },
+    {
+      "id": "222222222222222@lid",
+      "notify": "MARIA José",
+      "name": "MARIA José",
+      "phoneNumber": "5584900000003@s.whatsapp.net"
+    },
+    {
+      "id": "5584900000044@s.whatsapp.net",
+      "notify": "Maria Souza",
+      "name": "Maria Souza"
+    },
+    {
+      "id": "5584900000005@s.whatsapp.net"
+    }
+  ],
+  "messages": [
+    {
+      "key": {
+        "id": "M10",
+        "fromMe": false,
+        "remoteJid": "111111111111111@lid",
+        "participant": "",
+        "remoteJidAlt": "5584900000001@s.whatsapp.net"
+      },
+      "pushName": "Contato A",
+      "message": {
+        "conversation": "Orçamento aprovado, pode seguir"
+      },
+      "messageTimestamp": 1796157931
+    },
+    {
+      "key": {
+        "id": "G02",
+        "fromMe": false,
+        "remoteJid": "120363000000000001@g.us",
+        "participant": "333333333333333@lid"
+      },
+      "pushName": "Participante X",
+      "message": {
+        "conversation": "Bom dia, pessoal"
+      },
+      "messageTimestamp": 1796157901
+    },
+    {
+      "key": {
+        "id": "M09",
+        "fromMe": false,
+        "remoteJid": "111111111111111@lid",
+        "participant": "",
+        "remoteJidAlt": "5584900000001@s.whatsapp.net"
+      },
+      "pushName": "Contato A",
+      "message": {
+        "imageMessage": {
+          "caption": "Segue o ORCAMENTO revisado",
+          "mimetype": "image/jpeg"
+        }
+      },
+      "messageTimestamp": 1796157871
+    },
+    {
+      "key": {
+        "id": "G01",
+        "fromMe": false,
+        "remoteJid": "120363000000000001@g.us",
+        "participant": "444444444444444@lid"
+      },
+      "pushName": "Participante Y",
+      "message": {
+        "secretEncryptedMessage": {}
+      },
+      "messageTimestamp": 1796157841
+    },
+    {
+      "key": {
+        "id": "M08",
+        "fromMe": false,
+        "remoteJid": "111111111111111@lid",
+        "participant": "",
+        "remoteJidAlt": "5584900000001@s.whatsapp.net"
+      },
+      "pushName": "Contato A",
+      "message": {
+        "audioMessage": {
+          "seconds": 28,
+          "ptt": true,
+          "mimetype": "audio/ogg; codecs=opus"
+        }
+      },
+      "messageTimestamp": 1796157811
+    },
+    {
+      "key": {
+        "id": "M07",
+        "fromMe": true,
+        "remoteJid": "111111111111111@lid",
+        "participant": "",
+        "remoteJidAlt": "5584900000001@s.whatsapp.net"
+      },
+      "pushName": "Eu",
+      "message": {
+        "reactionMessage": {
+          "key": {
+            "id": "M06",
+            "fromMe": false,
+            "remoteJid": "111111111111111@lid"
+          },
+          "text": "👍",
+          "senderTimestampMs": {
+            "low": 0,
+            "high": 0,
+            "unsigned": false
+          }
+        }
+      },
+      "messageTimestamp": 1796157751
+    },
+    {
+      "key": {
+        "id": "M04",
+        "fromMe": true,
+        "remoteJid": "111111111111111@lid",
+        "participant": "",
+        "remoteJidAlt": "5584900000001@s.whatsapp.net"
+      },
+      "pushName": "Eu",
+      "message": {
+        "extendedTextMessage": {
+          "text": "Combinado, te mando o link https://exemplo.com"
+        }
+      },
+      "messageTimestamp": 1796157571
+    },
+    {
+      "key": {
+        "id": "M03",
+        "fromMe": false,
+        "remoteJid": "111111111111111@lid",
+        "participant": "",
+        "remoteJidAlt": "5584900000001@s.whatsapp.net"
+      },
+      "pushName": "Contato A",
+      "message": {
+        "documentMessage": {
+          "fileName": "proposta.pdf",
+          "caption": "Proposta comercial",
+          "mimetype": "application/pdf"
+        }
+      },
+      "messageTimestamp": 1796157511
+    },
+    {
+      "key": {
+        "id": "M02",
+        "fromMe": false,
+        "remoteJid": "111111111111111@lid",
+        "participant": "",
+        "remoteJidAlt": "5584900000001@s.whatsapp.net"
+      },
+      "pushName": "Contato A",
+      "message": {
+        "locationMessage": {
+          "degreesLatitude": -5.9,
+          "degreesLongitude": -35.2,
+          "name": "Escritório"
+        }
+      },
+      "messageTimestamp": 1796157451
+    },
+    {
+      "key": {
+        "id": "M01",
+        "fromMe": false,
+        "remoteJid": "111111111111111@lid",
+        "participant": "",
+        "remoteJidAlt": "5584900000001@s.whatsapp.net"
+      },
+      "pushName": "Contato A",
+      "message": {
+        "pollUpdateMessage": {
+          "vote": {}
+        }
+      },
+      "messageTimestamp": 1796157391
+    },
+    {
+      "key": {
+        "id": "M00",
+        "fromMe": false,
+        "remoteJid": "111111111111111@lid",
+        "participant": "",
+        "remoteJidAlt": "5584900000001@s.whatsapp.net"
+      },
+      "pushName": "Contato A",
+      "message": {
+        "stickerMessage": {
+          "mimetype": "image/webp"
+        }
+      },
+      "messageTimestamp": 1796157331
+    },
+    {
+      "key": {
+        "id": "B1",
+        "fromMe": true,
+        "remoteJid": "5584900000002@s.whatsapp.net",
+        "participant": ""
+      },
+      "pushName": "Eu",
+      "message": {
+        "conversation": "Ok, obrigado!"
+      },
+      "messageTimestamp": 1796154331
+    },
+    {
+      "key": {
+        "id": "C1",
+        "fromMe": false,
+        "remoteJid": "222222222222222@lid",
+        "participant": "",
+        "remoteJidAlt": "5584900000003@s.whatsapp.net"
+      },
+      "pushName": "MARIA José",
+      "message": {
+        "audioMessage": {
+          "seconds": 12,
+          "ptt": true
+        }
+      },
+      "messageTimestamp": 1796150731
+    },
+    {
+      "key": {
+        "id": "D1",
+        "fromMe": false,
+        "remoteJid": "5584900000044@s.whatsapp.net",
+        "participant": ""
+      },
+      "pushName": "Maria Souza",
+      "message": {
+        "conversation": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "messageTimestamp": 1796071531
+    },
+    {
+      "key": {
+        "id": "F1",
+        "fromMe": true,
+        "remoteJid": "120363000000000002@g.us",
+        "participant": "",
+        "participantAlt": "5584900000009@s.whatsapp.net"
+      },
+      "pushName": "Eu",
+      "message": {
+        "conversation": "Chego às 19h"
+      },
+      "messageTimestamp": 1795985131
+    }
+  ],
+  "progress": 100
+}

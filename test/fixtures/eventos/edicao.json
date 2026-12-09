@@ -1,0 +1,28 @@
+{
+  "key": {
+    "id": "E01",
+    "fromMe": true,
+    "remoteJid": "111111111111111@lid",
+    "participant": "",
+    "remoteJidAlt": "5584900000001@s.whatsapp.net"
+  },
+  "pushName": "Eu",
+  "message": {
+    "editedMessage": {
+      "message": {
+        "protocolMessage": {
+          "key": {
+            "id": "M04",
+            "fromMe": true,
+            "remoteJid": "111111111111111@lid"
+          },
+          "type": "MESSAGE_EDIT",
+          "editedMessage": {
+            "conversation": "Reunião remarcada para quinta"
+          }
+        }
+      }
+    }
+  },
+  "messageTimestamp": 1796158000
+}
