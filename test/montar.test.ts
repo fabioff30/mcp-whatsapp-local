@@ -144,13 +144,19 @@ describe('montarDeps', () => {
           const armazem = d.armazem;
           daChamada = armazem;
           await portao;
-          return { marca: armazem.lerEstado('marca') };
+          // Depois da troca, a mesma chamada continua vendo as mesmas partes (banco e conexão).
+          return {
+            marca: armazem.lerEstado('marca'),
+            mesmoArmazem: d.armazem === armazem,
+            ultima: d.conexao.estado().ultimaSincronizacao,
+          };
         },
       });
       const a = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
       const b = montarDeps({ MCP_WHATSAPP_PASTA: pasta });
       fechar = async () => { await a.fechar(); await b.fechar(); };
       b.deps.armazem.gravarEstado('marca', 'antiga');
+      b.deps.armazem.gravarEstado('ultima_sincronizacao', String(Date.UTC(2026, 11, 1)));
       const { chamar } = await conectar(b.deps, [lenta, ...FERRAMENTAS], () => {});
 
       const emCurso = chamar('lenta');
@@ -165,7 +171,10 @@ describe('montarDeps', () => {
 
       // A chamada em curso termina no banco velho, que só então é fechado.
       soltar();
-      expect(await emCurso).toMatchObject({ erro: false, json: { marca: 'antiga' } });
+      expect(await emCurso).toMatchObject({
+        erro: false,
+        json: { marca: 'antiga', mesmoArmazem: true, ultima: Date.UTC(2026, 11, 1) / 1000 },
+      });
       expect(() => daChamada!.lerEstado('marca')).toThrow(/not open/);
     },
   );
@@ -222,6 +231,38 @@ describe('montarDeps', () => {
       expect(existsSync(path.join(dados, 'trava'))).toBe(true);
       expect(sockets[0].enviados.map((x) => x.metodo)).not.toContain('end');
       expect(b.deps.conexao.estado().estado).toBe('sincronizando');
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'conectar por QR depois de a pasta sumir: a chamada passa a usar as partes novas até o fim',
+    async () => {
+      const dados = path.join(pasta, 'dados');
+      const sockets: ReturnType<typeof socketFalso>[] = [];
+      const criarSocket = () => {
+        const f = socketFalso();
+        sockets.push(f);
+        return f.sock;
+      };
+      const b = montarDeps({ MCP_WHATSAPP_PASTA: dados }, { criarSocket });
+      fechar = b.fechar;
+      b.deps.pareamento = {
+        iniciarPaginaQr: async () => ({ url: 'http://127.0.0.1:1234/token', fechar: async () => {} }),
+        abrirNavegador: () => {},
+      };
+      const { chamar } = await conectar(b.deps, undefined, () => {});
+      await b.fechar();
+      rmSync(dados, { recursive: true, force: true });
+      expect((await chamar('status_whatsapp')).json.estado).toBe('nao_conectado');
+
+      // O QR é lido da conexão várias vezes durante a chamada: tem de ser a conexão nova, que pareia.
+      const c = chamar('conectar_whatsapp');
+      await vi.waitFor(() => expect(sockets).toHaveLength(1));
+      sockets[0].emitir('connection.update', { qr: 'QR-1' });
+      const r = await c;
+      expect(r.erro).toBe(false);
+      expect(r.json.pagina).toBe('http://127.0.0.1:1234/token');
+      expect(existsSync(path.join(dados, 'qr.png'))).toBe(true);
     },
   );
 

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -53,8 +54,12 @@ export type OpcoesMontar = { criarSocket?: OpcoesConexao['criarSocket'] };
  * apontando para o arquivo apagado (macOS e Linux deixam usar até fechar). Por isso, a cada uso,
  * se o dados.db sumiu ou é outro arquivo, as partes são trocadas:
  *
- * - Chamadas novas pegam as partes novas na hora. As que já estavam em curso (contadas por
- *   `deps.usar`) terminam nas velhas, que só fecham quando a última delas acaba.
+ * - Chamadas novas pegam as partes novas na hora. Cada chamada que já estava em curso (dentro de
+ *   `deps.usar`) fica presa às partes com que começou (banco, armazém e conexão) até acabar, e
+ *   as partes velhas só fecham quando a última dessas chamadas termina. Ela não quebra com um
+ *   banco fechado, mas também não vê dados novos: o que o outro app apagou (a sessão, por
+ *   exemplo) já sumiu do banco velho, então a resposta costuma ser "não conectado". A exceção é
+ *   conectar, que passa a chamada para partes novas, com pasta de verdade.
  * - Se a pasta inteira sumiu (o `desinstalar` de outro app), nada é recriado: as partes novas são
  *   provisórias (banco em memória) e respondem "não conectado". Só conectar o WhatsApp cria a
  *   pasta de novo.
@@ -86,6 +91,9 @@ export function montarDeps(
   };
   const abrirProvisoria = (): Partes => novasPartes(abrirBanco(':memory:'), true);
 
+  /** Partes presas à chamada de ferramenta em curso (ver `deps.usar`). */
+  const presas = new AsyncLocalStorage<{ p: Partes }>();
+
   /** Aposentadas que ainda têm chamada em curso; `fechar()` fecha estas também. */
   const aposentadas = new Set<Partes>();
 
@@ -115,10 +123,28 @@ export function montarDeps(
   // Na partida a pasta é criada se faltar (primeiro uso).
   let atual: Partes | null = abrir();
 
-  /** As partes da vez. `criarPasta`: para quem precisa gravar de verdade (conectar). */
+  /** Uma chamada deixou de usar estas partes: se já foram trocadas e era a última, fecham. */
+  const largarUso = (p: Partes): void => {
+    p.usos--;
+    if (p.aposentada && p.usos === 0) soltar(p);
+  };
+
+  /**
+   * As partes da vez. Dentro de uma chamada (`deps.usar`), as presas a ela, enquanto o banco delas
+   * estiver aberto. `criarPasta`: para quem precisa gravar de verdade (conectar); se as partes da
+   * chamada são provisórias, a chamada passa para as novas.
+   */
   const partes = (criarPasta = false): Partes => {
+    const presa = presas.getStore();
+    if (presa && presa.p.db.isOpen && !(criarPasta && presa.p.provisoria)) return presa.p;
     if (atual && (desatualizadas(atual) || (criarPasta && atual.provisoria))) aposentar(atual);
     atual ??= criarPasta || existsSync(pasta) ? abrir() : abrirProvisoria();
+    if (presa && presa.p !== atual) {
+      const velha = presa.p;
+      presa.p = atual;
+      atual.usos++;
+      largarUso(velha);
+    }
     return atual;
   };
   const c = (): Conexao => partes().conexao;
@@ -163,13 +189,12 @@ export function montarDeps(
     agora: () => new Date(),
     pastaDados: pasta,
     async usar(fn) {
-      const p = partes();
-      p.usos++;
+      const presa = { p: partes() };
+      presa.p.usos++;
       try {
-        return await fn();
+        return await presas.run(presa, fn);
       } finally {
-        p.usos--;
-        if (p.aposentada && p.usos === 0) soltar(p);
+        largarUso(presa.p);
       }
     },
   };

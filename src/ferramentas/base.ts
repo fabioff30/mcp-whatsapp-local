@@ -22,8 +22,9 @@ export type Deps = {
   /** Padrão: as implementações reais de `src/pareamento`. */
   pareamento?: Pareamento;
   /**
-   * Roda uma chamada de ferramenta segurando abertos o banco e a conexão com que ela começou, mesmo
-   * que outro app apague os dados no meio (ver `montar.ts`). Sem isso, a chamada roda direto.
+   * Roda uma chamada de ferramenta presa ao banco, ao armazém e à conexão com que ela começou, que
+   * ficam abertos até ela acabar, mesmo que outro app apague os dados no meio (ver `montar.ts`).
+   * Sem isso, a chamada roda direto.
    */
   usar?<T>(fn: () => Promise<T>): Promise<T>;
 };
